@@ -1,14 +1,53 @@
+import html
+import io
 import os
 import uuid
 import streamlit as st
 from datetime import date
+from PIL import Image, ImageOps
 from supabase import create_client
 
-st.set_page_config(page_title="Panel de Becas", page_icon="🎓", layout="wide")
+# Cambia este texto por el nombre oficial del programa
+NOMBRE_PROGRAMA = "Programa de Becas · Sitio de Deportes"
+
+st.set_page_config(page_title="Programa de Becas", page_icon="🎓", layout="wide")
 
 BUCKET = "documentos"
 ESTADOS = ["activo", "postulante", "retirado"]
 APP_URL = st.secrets.get("APP_URL", "http://localhost:8501").rstrip("/")
+
+ESTILO = """
+<style>
+.block-container {padding-top: 2.2rem; max-width: 1200px;}
+.marca {font-size: .8rem; font-weight: 700; letter-spacing: .12em;
+        text-transform: uppercase; color: #1D9A8F; margin-bottom: .2rem;}
+h1, h2, h3 {color: #0B3C5D;}
+.stTabs [data-baseweb="tab"] {font-weight: 600;}
+[data-testid="stMetric"] {background: #F2F6F9; border: 1px solid #DDE7EE;
+        border-radius: 12px; padding: 12px 16px;}
+.stButton button, .stFormSubmitButton button {border-radius: 10px; font-weight: 600;}
+.hero {display: flex; flex-wrap: wrap; gap: 24px; align-items: center;
+       background: linear-gradient(135deg, #0B3C5D, #1D9A8F);
+       padding: 24px 28px; border-radius: 18px; margin: 8px 0 18px;}
+.hero, .hero div {color: #FFFFFF;}
+.hero-nombre {font-size: 1.9rem; font-weight: 700; line-height: 1.2;}
+.hero-sub {font-size: 1.05rem; opacity: .92; margin-top: 4px;}
+.foto-nino {width: 150px; height: 150px; border-radius: 50%; object-fit: cover;
+            border: 4px solid #FFFFFF; box-shadow: 0 4px 14px rgba(0,0,0,.25);}
+.foto-vacia {display: flex; align-items: center; justify-content: center;
+             font-size: 3rem; background: rgba(255,255,255,.18);}
+.pie {color: #6B7B8C; font-size: .85rem; text-align: center; margin-top: 2rem;}
+</style>
+"""
+
+ESTILO_PATROCINADOR = """
+<style>
+header, footer, #MainMenu, [data-testid="stToolbar"],
+[data-testid="stDecoration"] {visibility: hidden; height: 0;}
+</style>
+"""
+
+st.markdown(ESTILO, unsafe_allow_html=True)
 
 if "sb" not in st.session_state:
     st.session_state.sb = create_client(
@@ -28,11 +67,30 @@ def subir_archivo(archivo, becado_id, carpeta):
     return ruta
 
 
-def mostrar_archivo(ruta, cliente=None):
-    """Muestra un archivo privado con un enlace temporal (1 hora)."""
+def subir_foto_perfil(archivo, becado_id):
+    """Reduce la foto a 800 px, la convierte a JPG y la sube al bucket privado."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(archivo)).convert("RGB")
+        img.thumbnail((800, 800))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=85)
+        datos = buf.getvalue()
+    except Exception:
+        raise ValueError("No se pudo leer la foto. Prueba con otra imagen (JPG o PNG).")
+    ruta = f"{becado_id}/perfil/{uuid.uuid4().hex}.jpg"
+    sb.storage.from_(BUCKET).upload(ruta, datos, file_options={"content-type": "image/jpeg"})
+    return ruta
+
+
+def url_firmada(ruta, cliente=None, segundos=3600):
+    """Enlace temporal (1 hora) para ver un archivo privado."""
     cliente = cliente or sb
-    r = cliente.storage.from_(BUCKET).create_signed_url(ruta, 3600)
-    url = r.get("signedURL") or r.get("signedUrl")
+    r = cliente.storage.from_(BUCKET).create_signed_url(ruta, segundos)
+    return r.get("signedURL") or r.get("signedUrl")
+
+
+def mostrar_archivo(ruta, cliente=None):
+    url = url_firmada(ruta, cliente)
     if not url:
         st.warning("No se pudo cargar el archivo.")
     elif ruta.lower().endswith(".pdf"):
@@ -48,6 +106,9 @@ def saldo_de(becado_id):
 
 # ---------------- PÁGINA DEL PATROCINADOR (solo lectura, sin dinero) ----------------
 def vista_patrocinador(token):
+    st.markdown(ESTILO_PATROCINADOR, unsafe_allow_html=True)
+    st.markdown(f'<div class="marca">🎓 {html.escape(NOMBRE_PROGRAMA)}</div>', unsafe_allow_html=True)
+
     try:
         uuid.UUID(token)
     except ValueError:
@@ -64,12 +125,12 @@ def vista_patrocinador(token):
         return
     pat = pat[0]
 
-    st.title("🎓 Seguimiento de tu becado")
+    st.title("Seguimiento de tu becado")
     st.caption(f"Hola, {pat['nombre']}. Gracias por tu apoyo.")
 
     ninos = (
         adm.table("becados")
-        .select("id, nombre, edad, carrera, establecimiento, estado, fecha_ingreso")
+        .select("id, nombre, edad, carrera, establecimiento, estado, fecha_ingreso, foto_url")
         .eq("patrocinador_id", pat["id"]).order("nombre").execute().data
     )
     if not ninos:
@@ -77,13 +138,25 @@ def vista_patrocinador(token):
         return
 
     for n in ninos:
-        st.header(n["nombre"])
+        foto = url_firmada(n["foto_url"], adm) if n.get("foto_url") else None
+        if foto:
+            img = f'<img class="foto-nino" src="{html.escape(foto)}">'
+        else:
+            img = '<div class="foto-nino foto-vacia">🎓</div>'
+        carrera = html.escape(n["carrera"] or "Carrera por definir")
+        estab = html.escape(n["establecimiento"] or "")
+        sub = f"{carrera} · {estab}" if estab else carrera
+        st.markdown(
+            f'<div class="hero">{img}<div>'
+            f'<div class="hero-nombre">{html.escape(n["nombre"])}</div>'
+            f'<div class="hero-sub">{sub}</div></div></div>',
+            unsafe_allow_html=True,
+        )
+
         c1, c2, c3 = st.columns(3)
         c1.metric("Edad", n["edad"] or "-")
         c2.metric("Estado", (n["estado"] or "-").capitalize())
         c3.metric("Ingreso", n["fecha_ingreso"] or "-")
-        st.write(f"**Carrera:** {n['carrera'] or '-'}")
-        st.write(f"**Establecimiento:** {n['establecimiento'] or '-'}")
 
         st.subheader("📝 Notas y avance")
         notas = (
@@ -100,6 +173,11 @@ def vista_patrocinador(token):
                     mostrar_archivo(nota["foto_url"], adm)
         st.divider()
 
+    st.markdown(
+        '<div class="pie">Información confidencial, de uso exclusivo del patrocinador.</div>',
+        unsafe_allow_html=True,
+    )
+
 
 token = st.query_params.get("t")
 if token:
@@ -109,11 +187,14 @@ if token:
 
 # ---------------- LOGIN DEL EQUIPO ----------------
 def pantalla_login():
-    st.title("🎓 Panel de Becas")
-    with st.form("login"):
-        correo = st.text_input("Correo")
-        clave = st.text_input("Contraseña", type="password")
-        entrar = st.form_submit_button("Entrar")
+    st.markdown(f'<div class="marca">🎓 {html.escape(NOMBRE_PROGRAMA)}</div>', unsafe_allow_html=True)
+    st.title("Panel de Becas")
+    izq, _ = st.columns([1, 1])
+    with izq:
+        with st.form("login"):
+            correo = st.text_input("Correo")
+            clave = st.text_input("Contraseña", type="password")
+            entrar = st.form_submit_button("Entrar", type="primary")
     if entrar:
         try:
             res = sb.auth.sign_in_with_password({"email": correo, "password": clave})
@@ -127,12 +208,14 @@ if "user" not in st.session_state:
     pantalla_login()
     st.stop()
 
+st.sidebar.markdown(f'<div class="marca">🎓 {html.escape(NOMBRE_PROGRAMA)}</div>', unsafe_allow_html=True)
 st.sidebar.write(f"Sesión: {st.session_state.user.email}")
 if st.sidebar.button("Cerrar sesión"):
     sb.auth.sign_out()
     del st.session_state["user"]
     st.rerun()
 
+st.markdown(f'<div class="marca">🎓 {html.escape(NOMBRE_PROGRAMA)}</div>', unsafe_allow_html=True)
 st.title("Becados")
 tab_lista, tab_nuevo, tab_edit, tab_don, tab_gas, tab_notas, tab_pat = st.tabs(
     ["📋 Lista", "➕ Agregar becado", "✏️ Editar becado",
@@ -154,14 +237,15 @@ with tab_nuevo:
         saldo = c5.number_input(
             "Fondo acumulado antes de ingresar ($)", min_value=0.0, value=0.0, step=1.0
         )
-        guardar = st.form_submit_button("Guardar becado")
+        foto_nueva = st.file_uploader("Foto del becado (opcional)", type=["png", "jpg", "jpeg"])
+        guardar = st.form_submit_button("Guardar becado", type="primary")
 
     if guardar:
         if not nombre.strip():
             st.error("El nombre es obligatorio.")
         else:
             try:
-                sb.table("becados").insert({
+                res = sb.table("becados").insert({
                     "nombre": nombre.strip(),
                     "edad": int(edad),
                     "estado": estado,
@@ -171,6 +255,10 @@ with tab_nuevo:
                     "monto_mensual": monto,
                     "saldo_inicial": saldo,
                 }).execute()
+                nuevo_id = res.data[0]["id"]
+                if foto_nueva:
+                    ruta = subir_foto_perfil(foto_nueva, nuevo_id)
+                    sb.table("becados").update({"foto_url": ruta}).eq("id", nuevo_id).execute()
                 st.success(f"Se guardó a {nombre.strip()}.")
             except Exception as e:
                 st.error(f"No se pudo guardar: {e}")
@@ -197,6 +285,11 @@ with tab_edit:
         )
         estado_actual = b["estado"] if b["estado"] in ESTADOS else "activo"
 
+        if b.get("foto_url"):
+            url_actual = url_firmada(b["foto_url"])
+            if url_actual:
+                st.image(url_actual, width=140, caption="Foto actual")
+
         with st.form(f"form_edit_{bid_e}"):
             e_nombre = st.text_input("Nombre completo", value=b["nombre"])
             c1, c2, c3 = st.columns(3)
@@ -216,17 +309,20 @@ with tab_edit:
                 "Fondo acumulado antes de ingresar ($)", min_value=0.0,
                 value=float(b["saldo_inicial"] or 0), step=1.0,
             )
+            e_foto = st.file_uploader(
+                "Cambiar foto (opcional)", type=["png", "jpg", "jpeg"], key=f"foto_{bid_e}"
+            )
             st.caption(
                 "Ojo: si cambias el fondo acumulado, el saldo actual del niño cambia también."
             )
-            ok_edit = st.form_submit_button("Guardar cambios")
+            ok_edit = st.form_submit_button("Guardar cambios", type="primary")
 
         if ok_edit:
             if not e_nombre.strip():
                 st.error("El nombre es obligatorio.")
             else:
                 try:
-                    sb.table("becados").update({
+                    cambios = {
                         "nombre": e_nombre.strip(),
                         "edad": int(e_edad),
                         "estado": e_estado,
@@ -235,7 +331,10 @@ with tab_edit:
                         "establecimiento": e_estab.strip() or None,
                         "monto_mensual": e_monto,
                         "saldo_inicial": e_saldo,
-                    }).eq("id", bid_e).execute()
+                    }
+                    if e_foto:
+                        cambios["foto_url"] = subir_foto_perfil(e_foto, bid_e)
+                    sb.table("becados").update(cambios).eq("id", bid_e).execute()
                     st.session_state["aviso"] = f"Se actualizó a {e_nombre.strip()}."
                     st.rerun()
                 except Exception as e:
@@ -259,7 +358,7 @@ with tab_don:
             )
             llego = st.checkbox("Ya llegó la donación")
             fecha_rec = st.date_input("Fecha en que llegó", value=date.today())
-            ok_don = st.form_submit_button("Guardar donación")
+            ok_don = st.form_submit_button("Guardar donación", type="primary")
 
         if ok_don:
             try:
@@ -303,7 +402,7 @@ with tab_gas:
             recibo = st.file_uploader(
                 "Foto del recibo (opcional)", type=["png", "jpg", "jpeg", "pdf"]
             )
-            ok_gas = st.form_submit_button("Guardar gasto")
+            ok_gas = st.form_submit_button("Guardar gasto", type="primary")
 
         if ok_gas:
             if monto_g <= 0:
@@ -354,7 +453,7 @@ with tab_notas:
             foto = st.file_uploader(
                 "Foto o PDF de las notas", type=["png", "jpg", "jpeg", "pdf"]
             )
-            ok_nota = st.form_submit_button("Guardar notas")
+            ok_nota = st.form_submit_button("Guardar notas", type="primary")
 
         if ok_nota:
             if not periodo.strip():
@@ -397,7 +496,7 @@ with tab_pat:
     with st.form("nuevo_pat", clear_on_submit=True):
         p_nombre = st.text_input("Nombre del patrocinador")
         p_correo = st.text_input("Correo (opcional)")
-        ok_pat = st.form_submit_button("Guardar patrocinador")
+        ok_pat = st.form_submit_button("Guardar patrocinador", type="primary")
 
     if ok_pat:
         if not p_nombre.strip():
@@ -425,7 +524,7 @@ with tab_pat:
                 options=[None] + list(pat_nombres.keys()),
                 format_func=lambda i: "Sin patrocinador" if i is None else pat_nombres[i],
             )
-            ok_asig = st.form_submit_button("Asignar")
+            ok_asig = st.form_submit_button("Asignar", type="primary")
         if ok_asig:
             try:
                 sb.table("becados").update({"patrocinador_id": a_pat}).eq(
