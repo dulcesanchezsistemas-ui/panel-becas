@@ -13,10 +13,16 @@ NOMBRE_PROGRAMA = "Programa de Becas"
 ORGANIZACION = "Sitio de Deportes"
 LOGO_ARCHIVO = "logo.png"  # si subes este archivo a GitHub, se usa automáticamente
 
-st.set_page_config(page_title=NOMBRE_PROGRAMA, layout="wide")
+st.set_page_config(
+    page_title=NOMBRE_PROGRAMA, layout="wide", initial_sidebar_state="expanded"
+)
 
 BUCKET = "documentos"
 ESTADOS = ["activo", "postulante", "retirado"]
+SECCIONES = [
+    "Resumen", "Nuevo becado", "Editar becado",
+    "Donaciones", "Gastos", "Notas", "Patrocinadores",
+]
 APP_URL = st.secrets.get("APP_URL", "http://localhost:8501").rstrip("/")
 
 ESTILO = """
@@ -25,8 +31,7 @@ ESTILO = """
 .stApp, button, input, textarea, select {font-family: 'Inter', sans-serif !important;}
 h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
             color: #0F2A43; letter-spacing: -0.01em; font-weight: 700;}
-.block-container {padding-top: 5rem; max-width: 1180px;}
-.stTabs [data-baseweb="tab"]:focus, .stTabs [data-baseweb="tab"]:focus-visible {outline: none; box-shadow: none;}
+.block-container {padding-top: 4rem; max-width: 1180px;}
 
 .barra {display: flex; align-items: center; gap: 14px; padding-bottom: 16px;
         border-bottom: 1px solid #E3E8EE; margin-bottom: 26px;}
@@ -34,10 +39,6 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
                font-weight: 700; color: #0F2A43; line-height: 1.15;}
 .barra-sub {font-size: .7rem; letter-spacing: .16em; text-transform: uppercase;
             color: #8A97A6; margin-top: 2px;}
-
-.stTabs [data-baseweb="tab-list"] {gap: 6px; border-bottom: 1px solid #E3E8EE;}
-.stTabs [data-baseweb="tab"] {font-weight: 500; color: #5B6B7B; padding: 10px 14px;}
-.stTabs [aria-selected="true"] {color: #0F2A43; font-weight: 600;}
 
 [data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #E3E8EE;
         border-left: 4px solid #B08D57; border-radius: 10px; padding: 14px 18px;}
@@ -50,6 +51,34 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
 [data-testid="stForm"] {border: 1px solid #E3E8EE; border-radius: 12px; padding: 22px;}
 [data-testid="stExpander"] {border: 1px solid #E3E8EE; border-radius: 10px;}
 
+/* ---------- Menú lateral ---------- */
+[data-testid="stSidebar"] {background: #0F2A43; border-right: none;}
+[data-testid="stSidebar"] * {color: #E6ECF2;}
+.side-logo {display: inline-block; background: #FFFFFF; border-radius: 12px;
+            padding: 7px; line-height: 0;}
+.side-titulo {font-family: 'Source Serif 4', Georgia, serif; font-size: 1.2rem;
+              font-weight: 700; color: #FFFFFF !important; margin-top: 14px; line-height: 1.2;}
+.side-sub {font-size: .66rem; letter-spacing: .18em; text-transform: uppercase;
+           color: #D9BF8F !important; margin: 3px 0 26px;}
+.side-et {font-size: .66rem; letter-spacing: .16em; text-transform: uppercase;
+          color: #8FA3B8 !important; margin-bottom: 6px;}
+[data-testid="stSidebar"] [role="radiogroup"] {gap: 2px;}
+[data-testid="stSidebar"] [role="radiogroup"] label {
+        padding: 10px 14px; border-radius: 8px; width: 100%;
+        border-left: 3px solid transparent;}
+[data-testid="stSidebar"] [role="radiogroup"] label > div:first-child {display: none;}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {background: rgba(255,255,255,.08);}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
+        background: rgba(255,255,255,.13); border-left: 3px solid #B08D57;}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {
+        color: #FFFFFF !important; font-weight: 600;}
+[data-testid="stSidebar"] hr {border-color: rgba(255,255,255,.15);}
+[data-testid="stSidebar"] .stButton button {
+        background: transparent; border: 1px solid rgba(255,255,255,.35); color: #FFFFFF;}
+[data-testid="stSidebar"] .stButton button:hover {
+        background: rgba(255,255,255,.1); border-color: #FFFFFF;}
+
+/* ---------- Página del patrocinador ---------- */
 .hero {display: flex; flex-wrap: wrap; gap: 28px; align-items: center;
        background: #0F2A43; border-radius: 14px; padding: 30px 34px;
        border-bottom: 4px solid #B08D57; margin: 6px 0 18px;}
@@ -63,7 +92,6 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
 .foto-vacia {display: flex; align-items: center; justify-content: center;
              background: rgba(255,255,255,.1); color: #D9BF8F; font-size: .75rem;
              letter-spacing: .12em; text-transform: uppercase; text-align: center;}
-
 .ficha {display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
         gap: 12px; margin: 4px 0 26px;}
 .dato {background: #FFFFFF; border: 1px solid #E3E8EE; border-radius: 10px;
@@ -306,22 +334,29 @@ if "user" not in st.session_state:
     pantalla_login()
     st.stop()
 
-st.sidebar.markdown(logo_html(40), unsafe_allow_html=True)
-st.sidebar.markdown(f"**{html.escape(NOMBRE_PROGRAMA)}**")
-st.sidebar.caption(st.session_state.user.email)
-if st.sidebar.button("Cerrar sesión"):
-    sb.auth.sign_out()
-    del st.session_state["user"]
-    st.rerun()
 
-barra_marca()
-tab_lista, tab_nuevo, tab_edit, tab_don, tab_gas, tab_notas, tab_pat = st.tabs(
-    ["Resumen", "Nuevo becado", "Editar becado",
-     "Donaciones", "Gastos", "Notas", "Patrocinadores"]
-)
+# ---------------- MENÚ LATERAL ----------------
+with st.sidebar:
+    st.markdown(f'<div class="side-logo">{logo_html(40)}</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="side-titulo">{html.escape(NOMBRE_PROGRAMA)}</div>'
+        f'<div class="side-sub">{html.escape(ORGANIZACION)}</div>'
+        '<div class="side-et">Menú</div>',
+        unsafe_allow_html=True,
+    )
+    seccion = st.radio(
+        "Menú", SECCIONES, key="seccion", label_visibility="collapsed"
+    )
+    st.divider()
+    st.caption(st.session_state.user.email)
+    if st.button("Cerrar sesión"):
+        sb.auth.sign_out()
+        del st.session_state["user"]
+        st.rerun()
+
 
 # ---------------- NUEVO BECADO ----------------
-with tab_nuevo:
+if seccion == "Nuevo becado":
     st.subheader("Registrar nuevo becado")
     with st.form("nuevo_becado", clear_on_submit=True):
         nombre = st.text_input("Nombre completo")
@@ -367,7 +402,7 @@ becados = sb.table("becados").select("*").order("nombre").execute().data
 nombres = {b["id"]: b["nombre"] for b in becados}
 
 # ---------------- EDITAR BECADO ----------------
-with tab_edit:
+if seccion == "Editar becado":
     st.subheader("Editar información del becado")
     if "aviso" in st.session_state:
         st.success(st.session_state.pop("aviso"))
@@ -441,7 +476,7 @@ with tab_edit:
                     st.error(f"No se pudo guardar: {e}")
 
 # ---------------- DONACIONES ----------------
-with tab_don:
+if seccion == "Donaciones":
     st.subheader("Registro de donaciones")
     if not becados:
         st.info("Primero registre un becado.")
@@ -485,7 +520,7 @@ with tab_don:
             st.dataframe(hist, hide_index=True, width="stretch", column_config=CFG_DON)
 
 # ---------------- GASTOS ----------------
-with tab_gas:
+if seccion == "Gastos":
     st.subheader("Registro de gastos")
     if not becados:
         st.info("Primero registre un becado.")
@@ -543,7 +578,7 @@ with tab_gas:
                         mostrar_archivo(g["recibo_url"])
 
 # ---------------- NOTAS ----------------
-with tab_notas:
+if seccion == "Notas":
     st.subheader("Notas y avance académico")
     if not becados:
         st.info("Primero registre un becado.")
@@ -591,7 +626,7 @@ with tab_notas:
                     mostrar_archivo(n["foto_url"])
 
 # ---------------- PATROCINADORES ----------------
-with tab_pat:
+if seccion == "Patrocinadores":
     if "aviso_pat" in st.session_state:
         st.success(st.session_state.pop("aviso_pat"))
 
@@ -649,7 +684,8 @@ with tab_pat:
                 st.caption("Quien tenga este enlace ve únicamente a los becados de este patrocinador.")
 
 # ---------------- RESUMEN ----------------
-with tab_lista:
+if seccion == "Resumen":
+    st.subheader("Resumen general")
     datos = (
         sb.table("becados")
         .select(
