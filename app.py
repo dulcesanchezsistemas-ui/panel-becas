@@ -25,7 +25,8 @@ ESTILO = """
 .stApp, button, input, textarea, select {font-family: 'Inter', sans-serif !important;}
 h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
             color: #0F2A43; letter-spacing: -0.01em; font-weight: 700;}
-.block-container {padding-top: 2rem; max-width: 1180px;}
+.block-container {padding-top: 5rem; max-width: 1180px;}
+.stTabs [data-baseweb="tab"]:focus, .stTabs [data-baseweb="tab"]:focus-visible {outline: none; box-shadow: none;}
 
 .barra {display: flex; align-items: center; gap: 14px; padding-bottom: 16px;
         border-bottom: 1px solid #E3E8EE; margin-bottom: 26px;}
@@ -81,6 +82,7 @@ ESTILO_PATROCINADOR = """
 <style>
 header, footer, #MainMenu, [data-testid="stToolbar"],
 [data-testid="stDecoration"] {visibility: hidden; height: 0;}
+.block-container {padding-top: 2rem;}
 </style>
 """
 
