@@ -6,7 +6,17 @@ import uuid
 import streamlit as st
 from datetime import date
 from PIL import Image, ImageOps
+import re
+import unicodedata
 from supabase import create_client
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import cm
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether,
+    Image as RLImage,
+)
 
 # ---- Textos de marca: cámbialos por los oficiales ----
 NOMBRE_PROGRAMA = "Programa de Becas"
@@ -21,7 +31,7 @@ BUCKET = "documentos"
 ESTADOS = ["activo", "postulante", "retirado"]
 SECCIONES = [
     "Resumen", "Nuevo becado", "Editar becado",
-    "Donaciones", "Gastos", "Notas", "Patrocinadores",
+    "Donaciones", "Gastos", "Notas", "Patrocinadores", "Reportes",
 ]
 APP_URL = st.secrets.get("APP_URL", "http://localhost:8501").rstrip("/")
 
@@ -683,6 +693,328 @@ if seccion == "Patrocinadores":
                 st.code(f"{APP_URL}/?t={p['token_acceso']}", language=None)
                 st.caption("Quien tenga este enlace ve únicamente a los becados de este patrocinador.")
 
+# ---------------- REPORTES (PDF) ----------------
+MESES_PDF = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
+    "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+]
+C_NAVY = colors.HexColor("#0F2A43")
+C_DORADO = colors.HexColor("#B08D57")
+C_GRIS = colors.HexColor("#5B6B7B")
+C_LINEA = colors.HexColor("#E3E8EE")
+C_FONDO = colors.HexColor("#F5F7FA")
+C_TEXTO = colors.HexColor("#1B2733")
+ANCHO = 17.5 * cm
+
+ST = {
+    "et": ParagraphStyle("et", fontName="Helvetica-Bold", fontSize=8, textColor=C_DORADO, leading=10, spaceAfter=4),
+    "titulo": ParagraphStyle("titulo", fontName="Times-Bold", fontSize=22, textColor=C_NAVY, leading=26),
+    "sub": ParagraphStyle("sub", fontName="Helvetica", fontSize=11, textColor=C_GRIS, leading=14, spaceAfter=10),
+    "h2": ParagraphStyle("h2", fontName="Times-Bold", fontSize=14, textColor=C_NAVY, leading=18, spaceBefore=14, spaceAfter=6),
+    "txt": ParagraphStyle("txt", fontName="Helvetica", fontSize=9.5, textColor=C_TEXTO, leading=13),
+    "peq": ParagraphStyle("peq", fontName="Helvetica", fontSize=8.5, textColor=C_TEXTO, leading=11),
+    "nota_t": ParagraphStyle("nota_t", fontName="Helvetica-Bold", fontSize=10, textColor=C_NAVY, leading=13, spaceBefore=8, spaceAfter=2),
+    "et_dato": ParagraphStyle("et_dato", fontName="Helvetica-Bold", fontSize=7.5, textColor=C_GRIS, leading=9),
+    "val_dato": ParagraphStyle("val_dato", fontName="Helvetica-Bold", fontSize=10.5, textColor=C_NAVY, leading=13),
+}
+
+
+def par(texto, estilo):
+    return Paragraph(html.escape(str(texto)).replace("\n", "<br/>"), estilo)
+
+
+def usd(v):
+    return f"${float(v or 0):,.2f}"
+
+
+def fmt_fecha(v):
+    if not v:
+        return "-"
+    try:
+        return date.fromisoformat(str(v)[:10]).strftime("%d/%m/%Y")
+    except Exception:
+        return str(v)
+
+
+def fmt_mes(v):
+    try:
+        return f"{MESES_PDF[int(str(v)[5:7]) - 1]} {str(v)[:4]}"
+    except Exception:
+        return str(v)
+
+
+def nombre_archivo(prefijo, nombre):
+    base = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode()
+    limpio = re.sub(r"[^A-Za-z0-9]+", "_", base).strip("_") or "becado"
+    return f"{prefijo}_{limpio}.pdf"
+
+
+def imagen_pdf(ruta, ancho_max, alto_max):
+    """Descarga una imagen privada y la prepara para el PDF. Devuelve None si no se puede."""
+    if not ruta or ruta.lower().endswith(".pdf"):
+        return None
+    try:
+        datos = sb.storage.from_(BUCKET).download(ruta)
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(datos))).convert("RGB")
+        img.thumbnail((1000, 1000))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=80)
+        buf.seek(0)
+        w, h = img.size
+        escala = min(ancho_max / w, alto_max / h)
+        return RLImage(buf, width=w * escala, height=h * escala)
+    except Exception:
+        return None
+
+
+def pagina_pdf(pie):
+    def dibujar(c, doc):
+        w, h = letter
+        c.saveState()
+        c.setFillColor(C_NAVY)
+        c.rect(0, h - 1.5 * cm, w, 1.5 * cm, fill=1, stroke=0)
+        c.setFillColor(C_DORADO)
+        c.rect(0, h - 1.58 * cm, w, 0.08 * cm, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont("Times-Bold", 13)
+        c.drawString(2 * cm, h - 0.95 * cm, NOMBRE_PROGRAMA)
+        c.setFont("Helvetica", 8)
+        c.drawRightString(w - 2 * cm, h - 0.95 * cm, ORGANIZACION.upper())
+        c.setFillColor(C_GRIS)
+        c.setFont("Helvetica", 8)
+        c.drawString(2 * cm, 1.1 * cm, pie)
+        c.drawRightString(w - 2 * cm, 1.1 * cm, f"Página {doc.page}")
+        c.restoreState()
+    return dibujar
+
+
+def construir_pdf(story, pie):
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=letter, leftMargin=2 * cm, rightMargin=2 * cm,
+        topMargin=2.6 * cm, bottomMargin=2 * cm, title=NOMBRE_PROGRAMA,
+    )
+    f = pagina_pdf(pie)
+    doc.build(story, onFirstPage=f, onLaterPages=f)
+    return buf.getvalue()
+
+
+def tabla_datos(filas, ancho):
+    t = Table(
+        [[par(a, ST["et_dato"]), par(b, ST["txt"])] for a, b in filas],
+        colWidths=[3.6 * cm, ancho - 3.6 * cm],
+    )
+    t.setStyle(TableStyle([
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, C_LINEA),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    return t
+
+
+def tabla_movimientos(filas, anchos, derecha=()):
+    t = Table(filas, colWidths=anchos, repeatRows=1)
+    estilo = [
+        ("BACKGROUND", (0, 0), (-1, 0), C_NAVY),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+        ("TEXTCOLOR", (0, 1), (-1, -1), C_TEXTO),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, C_FONDO]),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, C_LINEA),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]
+    for c in derecha:
+        estilo.append(("ALIGN", (c, 0), (c, -1), "RIGHT"))
+    t.setStyle(TableStyle(estilo))
+    return t
+
+
+def pdf_ficha(b, patrocinador, notas):
+    story = [
+        par("FICHA DEL BECADO", ST["et"]),
+        par(b["nombre"], ST["titulo"]),
+        par(b.get("carrera") or "Carrera por definir", ST["sub"]),
+    ]
+    filas = [
+        ("Edad", b.get("edad") or "-"),
+        ("Estado", (b.get("estado") or "-").capitalize()),
+        ("Fecha de ingreso", fmt_fecha(b.get("fecha_ingreso"))),
+        ("Establecimiento", b.get("establecimiento") or "-"),
+        ("Patrocinador", patrocinador or "Sin asignar"),
+    ]
+    foto = imagen_pdf(b.get("foto_url"), 4.2 * cm, 4.2 * cm)
+    if foto:
+        bloque = Table([[foto, tabla_datos(filas, 12.8 * cm)]], colWidths=[4.7 * cm, 12.8 * cm])
+        bloque.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (0, 0), 0)]))
+        story.append(bloque)
+    else:
+        story.append(tabla_datos(filas, ANCHO))
+
+    story.append(par("Notas y avance académico", ST["h2"]))
+    if not notas:
+        story.append(par("Aún no hay notas registradas.", ST["txt"]))
+    for n in notas:
+        bloque = [par(n["periodo"], ST["nota_t"])]
+        if n.get("comentario"):
+            bloque.append(par(n["comentario"], ST["txt"]))
+        if n.get("foto_url"):
+            img = imagen_pdf(n["foto_url"], 13 * cm, 9 * cm)
+            if img:
+                bloque += [Spacer(1, 4), img]
+            else:
+                bloque.append(par("Documento adjunto disponible en el sistema.", ST["peq"]))
+        story.append(KeepTogether(bloque))
+
+    story += [Spacer(1, 16), par(f"Emitido el {date.today().strftime('%d/%m/%Y')}.", ST["peq"])]
+    return construir_pdf(story, "Información confidencial, de uso exclusivo del patrocinador.")
+
+
+def pdf_estado(b, patrocinador, donaciones, gastos):
+    fondo = float(b.get("saldo_inicial") or 0)
+    recibido = sum(float(d["monto"] or 0) for d in donaciones if d["llego"])
+    gastado = sum(float(g["monto"] or 0) for g in gastos)
+    saldo = fondo + recibido - gastado
+
+    story = [
+        par("ESTADO DE CUENTA", ST["et"]),
+        par(b["nombre"], ST["titulo"]),
+        par(f"{b.get('carrera') or 'Carrera por definir'} · Patrocinador: {patrocinador or 'Sin asignar'}", ST["sub"]),
+    ]
+
+    def caja(etiqueta, valor):
+        return [par(etiqueta, ST["et_dato"]), par(valor, ST["val_dato"])]
+
+    resumen = Table(
+        [[caja("FONDO INICIAL", usd(fondo)), caja("DONACIONES RECIBIDAS", usd(recibido)),
+          caja("GASTOS", usd(gastado)), caja("SALDO ACTUAL", usd(saldo))]],
+        colWidths=[ANCHO / 4] * 4,
+    )
+    resumen.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), C_FONDO),
+        ("BOX", (0, 0), (-1, -1), 0.6, C_LINEA),
+        ("INNERGRID", (0, 0), (-1, -1), 0.6, C_LINEA),
+        ("LINEABOVE", (3, 0), (3, 0), 2.5, C_DORADO),
+        ("TOPPADDING", (0, 0), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+    ]))
+    story.append(resumen)
+
+    story.append(par("Donaciones", ST["h2"]))
+    if donaciones:
+        filas = [["Mes", "Monto", "Estado", "Fecha de recepción"]]
+        for d in donaciones:
+            filas.append([
+                fmt_mes(d["mes"]), usd(d["monto"]),
+                "Recibida" if d["llego"] else "Pendiente", fmt_fecha(d.get("fecha_recibida")),
+            ])
+        story.append(tabla_movimientos(filas, [5 * cm, 3.5 * cm, 4 * cm, 5 * cm], derecha=(1,)))
+    else:
+        story.append(par("Sin donaciones registradas.", ST["txt"]))
+
+    story.append(par("Gastos", ST["h2"]))
+    if gastos:
+        filas = [["Fecha", "Concepto", "Detalle", "Monto", "Comprobante"]]
+        for g in gastos:
+            filas.append([
+                fmt_fecha(g["fecha"]), g["concepto"], par(g.get("detalle") or "-", ST["peq"]),
+                usd(g["monto"]), "Sí" if g.get("recibo_url") else "No",
+            ])
+        story.append(tabla_movimientos(
+            filas, [2.4 * cm, 3.2 * cm, 6.6 * cm, 2.6 * cm, 2.7 * cm], derecha=(3,)
+        ))
+
+        por_concepto = {}
+        for g in gastos:
+            por_concepto[g["concepto"]] = por_concepto.get(g["concepto"], 0.0) + float(g["monto"] or 0)
+        story.append(par("Gastos por concepto", ST["h2"]))
+        filas = [["Concepto", "Total"]] + [[k, usd(v)] for k, v in sorted(por_concepto.items(), key=lambda x: -x[1])]
+        story.append(tabla_movimientos(filas, [10 * cm, 7.5 * cm], derecha=(1,)))
+    else:
+        story.append(par("Sin gastos registrados.", ST["txt"]))
+
+    story += [Spacer(1, 16), par(f"Emitido el {date.today().strftime('%d/%m/%Y')}.", ST["peq"])]
+    return construir_pdf(story, "Documento de uso interno. No compartir con patrocinadores.")
+
+
+if seccion == "Reportes":
+    st.subheader("Reportes imprimibles")
+    if not becados:
+        st.info("Primero registre un becado.")
+    else:
+        bid_r = st.selectbox(
+            "Becado", options=list(nombres.keys()),
+            format_func=lambda i: nombres[i], key="rep_becado",
+        )
+        b_r = next(x for x in becados if x["id"] == bid_r)
+        pats = {
+            x["id"]: x["nombre"]
+            for x in sb.table("patrocinadores").select("id, nombre").execute().data
+        }
+        pat_r = pats.get(b_r.get("patrocinador_id"))
+
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown("#### Ficha del becado")
+            st.caption(
+                "Datos personales, fotografía y notas. No incluye dinero: "
+                "puede entregarse al patrocinador."
+            )
+            if st.button("Preparar ficha", key="btn_ficha"):
+                with st.spinner("Preparando documento..."):
+                    try:
+                        notas_r = (
+                            sb.table("notas").select("periodo, comentario, foto_url, creado_en")
+                            .eq("becado_id", bid_r).order("creado_en", desc=True).execute().data
+                        )
+                        st.session_state["pdf_ficha"] = (bid_r, pdf_ficha(b_r, pat_r, notas_r))
+                    except Exception as e:
+                        st.error(f"No se pudo preparar el documento: {e}")
+            listo = st.session_state.get("pdf_ficha")
+            if listo and listo[0] == bid_r:
+                st.download_button(
+                    "Descargar ficha (PDF)", data=listo[1],
+                    file_name=nombre_archivo("Ficha", b_r["nombre"]),
+                    mime="application/pdf", key="dl_ficha",
+                )
+
+        with c2:
+            st.markdown("#### Estado de cuenta")
+            st.caption(
+                "Fondo inicial, donaciones, gastos y saldo. "
+                "Uso interno del equipo: no se comparte con patrocinadores."
+            )
+            if st.button("Preparar estado de cuenta", key="btn_estado"):
+                with st.spinner("Preparando documento..."):
+                    try:
+                        don_r = (
+                            sb.table("donaciones").select("mes, monto, llego, fecha_recibida")
+                            .eq("becado_id", bid_r).order("mes", desc=True).execute().data
+                        )
+                        gas_r = (
+                            sb.table("gastos").select("fecha, monto, concepto, detalle, recibo_url")
+                            .eq("becado_id", bid_r).order("fecha", desc=True).execute().data
+                        )
+                        st.session_state["pdf_estado"] = (bid_r, pdf_estado(b_r, pat_r, don_r, gas_r))
+                    except Exception as e:
+                        st.error(f"No se pudo preparar el documento: {e}")
+            listo = st.session_state.get("pdf_estado")
+            if listo and listo[0] == bid_r:
+                st.download_button(
+                    "Descargar estado de cuenta (PDF)", data=listo[1],
+                    file_name=nombre_archivo("Estado_de_cuenta", b_r["nombre"]),
+                    mime="application/pdf", key="dl_estado",
+                )
+
+        st.caption(
+            "Si registra movimientos nuevos, vuelva a presionar el botón "
+            "de preparar para que el documento incluya los cambios."
+        )
 # ---------------- RESUMEN ----------------
 if seccion == "Resumen":
     UMBRAL_SALDO_BAJO = 50.0  # cambia este valor si lo necesitas
