@@ -32,7 +32,7 @@ st.set_page_config(
 BUCKET = "documentos"
 ESTADOS = ["activo", "postulante", "retirado"]
 SECCIONES = [
-    "Inicio", "Becados", "Perfil del becado", "Donaciones del mes",
+    "Inicio", "Pendientes", "Becados", "Perfil del becado", "Donaciones del mes",
     "Nuevo becado", "Patrocinadores", "Análisis", "Mi cuenta",
 ]
 VISTAS = ["Resumen", "Donaciones", "Gastos", "Notas", "Datos"]
@@ -253,15 +253,78 @@ def dato(etiqueta, valor):
     )
 
 
-# ---------------- PÁGINA DEL PATROCINADOR (solo lectura, sin dinero) ----------------
+# ---------------- PÁGINA DEL PATROCINADOR (solo lectura, sin dinero, en inglés) ----------------
 def vista_patrocinador(token):
+    # Nombres de marca para el patrocinador: cámbialos por los oficiales en inglés
+    PROGRAMA_EN = "Scholarship Program"
+    ORGANIZACION_EN = ORGANIZACION
+    MESES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    ESTADOS_EN = {"activo": "Active", "postulante": "Applicant", "retirado": "Withdrawn"}
+
     st.markdown(ESTILO_PATROCINADOR, unsafe_allow_html=True)
-    barra_marca()
+    st.markdown(
+        """<style>
+        .pat-saludo {margin: 0 0 24px;}
+        .pat-saludo-et {font-size: .7rem; letter-spacing: .18em; text-transform: uppercase;
+                        color: #B08D57; font-weight: 600;}
+        .pat-saludo-t {font-family: 'Source Serif 4', Georgia, serif; font-size: 1.75rem;
+                       font-weight: 700; color: #0F2A43; line-height: 1.2; margin-top: 4px;}
+        .pat-saludo-d {color: #5B6B7B; margin-top: 8px; max-width: 640px; line-height: 1.5;}
+        .pat-sec {font-family: 'Source Serif 4', Georgia, serif; font-size: 1.25rem;
+                  font-weight: 700; color: #0F2A43; margin: 8px 0 2px;}
+        .pat-sec-d {color: #8A97A6; font-size: .85rem; margin-bottom: 12px;}
+        .chip {display: inline-block; padding: 3px 12px; border-radius: 999px;
+               font-size: .7rem; letter-spacing: .12em; text-transform: uppercase;
+               font-weight: 600; margin-top: 14px; color: #D9BF8F;
+               border: 1px solid rgba(217,191,143,.55); background: rgba(217,191,143,.12);}
+        </style>""",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        f'<div class="barra">{logo_html()}<div>'
+        f'<div class="barra-titulo">{html.escape(PROGRAMA_EN)}</div>'
+        f'<div class="barra-sub">{html.escape(ORGANIZACION_EN)}</div></div></div>',
+        unsafe_allow_html=True,
+    )
+
+    def fecha_en(v):
+        try:
+            d = date.fromisoformat(str(v)[:10])
+            return f"{MESES_EN[d.month - 1]} {d.day}, {d.year}"
+        except Exception:
+            return "-"
+
+    def archivo_en(ruta, cliente):
+        url = url_firmada(ruta, cliente)
+        if not url:
+            st.warning("The file could not be loaded.")
+        elif ruta.lower().endswith(".pdf"):
+            st.link_button("Open PDF", url)
+        else:
+            st.image(url, width=420)
+
+    def tiempo_programa(f):
+        try:
+            d = date.fromisoformat(str(f)[:10])
+        except Exception:
+            return "-"
+        h = hoy_gt()
+        meses = max((h.year - d.year) * 12 + h.month - d.month, 0)
+        if meses < 1:
+            return "Just enrolled"
+        anios, resto = divmod(meses, 12)
+        partes = []
+        if anios:
+            partes.append(f"{anios} year" + ("s" if anios > 1 else ""))
+        if resto:
+            partes.append(f"{resto} month" + ("s" if resto > 1 else ""))
+        return " and ".join(partes)
 
     try:
         uuid.UUID(token)
     except ValueError:
-        st.error("Este enlace no es válido.")
+        st.error("This link is not valid.")
         return
 
     adm = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_SECRET_KEY"])
@@ -270,63 +333,93 @@ def vista_patrocinador(token):
         .eq("token_acceso", token).execute().data
     )
     if not pat:
-        st.error("Este enlace no es válido o ya no está activo.")
+        st.error("This link is not valid or is no longer active.")
         return
     pat = pat[0]
-
-    st.markdown("### Seguimiento de su becado")
-    st.caption(f"Estimado(a) {pat['nombre']}, gracias por su apoyo.")
 
     ninos = (
         adm.table("becados")
         .select("id, nombre, edad, carrera, establecimiento, estado, fecha_ingreso, foto_url")
         .eq("patrocinador_id", pat["id"]).order("nombre").execute().data
     )
-    if not ninos:
-        st.info("Todavía no hay becados asignados a su cuenta.")
-        return
-
-    for n in ninos:
-        foto = url_firmada(n["foto_url"], adm) if n.get("foto_url") else None
-        if foto:
-            img = f'<img class="foto-nino" src="{html.escape(foto)}">'
-        else:
-            img = '<div class="foto-nino foto-vacia">Sin foto</div>'
-        carrera = html.escape(n["carrera"] or "Carrera por definir")
-        st.markdown(
-            f'<div class="hero">{img}<div>'
-            f'<div class="hero-etiqueta">Becado(a)</div>'
-            f'<div class="hero-nombre">{html.escape(n["nombre"])}</div>'
-            f'<div class="hero-sub">{carrera}</div></div></div>',
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            '<div class="ficha">'
-            + dato("Edad", n["edad"] or "-")
-            + dato("Estado", (n["estado"] or "-").capitalize())
-            + dato("Fecha de ingreso", n["fecha_ingreso"] or "-")
-            + dato("Establecimiento", n["establecimiento"] or "-")
-            + "</div>",
-            unsafe_allow_html=True,
-        )
-
-        st.markdown("#### Notas y avance académico")
-        notas = (
-            adm.table("notas").select("periodo, comentario, foto_url, creado_en")
-            .eq("becado_id", n["id"]).order("creado_en", desc=True).execute().data
-        )
-        if not notas:
-            st.info("Aún no hay notas registradas.")
-        for nota in notas:
-            with st.expander(nota["periodo"]):
-                if nota["comentario"]:
-                    st.write(nota["comentario"])
-                if nota["foto_url"]:
-                    mostrar_archivo(nota["foto_url"], adm)
-        st.divider()
 
     st.markdown(
-        '<div class="pie">Información confidencial, de uso exclusivo del patrocinador.</div>',
+        '<div class="pat-saludo">'
+        '<div class="pat-saludo-et">Progress report</div>'
+        f'<div class="pat-saludo-t">Dear {html.escape(pat["nombre"])},</div>'
+        '<div class="pat-saludo-d">Thank you for your support. Here you can see how '
+        'your scholarship student is progressing in their studies.</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    if not ninos:
+        st.info("No students have been assigned to your account yet.")
+        return
+
+    # Selector de becado (solo si apoya a más de uno)
+    if len(ninos) > 1:
+        st.markdown(
+            '<div class="pat-sec">Your students</div>'
+            '<div class="pat-sec-d">Select the student you would like to view.</div>',
+            unsafe_allow_html=True,
+        )
+        ids_n = [x["id"] for x in ninos]
+        nombres_n = {x["id"]: x["nombre"] for x in ninos}
+        sel_id = st.segmented_control(
+            "Student", ids_n, format_func=lambda i: nombres_n[i],
+            key=f"pat_sel_{token[:8]}", default=ids_n[0], label_visibility="collapsed",
+        )
+        n = next((x for x in ninos if x["id"] == sel_id), ninos[0])
+    else:
+        n = ninos[0]
+
+    foto = url_firmada(n["foto_url"], adm) if n.get("foto_url") else None
+    if foto:
+        img = f'<img class="foto-nino" src="{html.escape(foto)}">'
+    else:
+        img = '<div class="foto-nino foto-vacia">No photo</div>'
+    carrera = html.escape(n["carrera"] or "Program of study to be defined")
+    estado_en = ESTADOS_EN.get(n.get("estado"), "-")
+    st.markdown(
+        f'<div class="hero">{img}<div>'
+        '<div class="hero-etiqueta">Scholarship student</div>'
+        f'<div class="hero-nombre">{html.escape(n["nombre"])}</div>'
+        f'<div class="hero-sub">{carrera}</div>'
+        f'<span class="chip">{html.escape(estado_en)}</span>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="ficha">'
+        + dato("Age", f"{n['edad']} years old" if n.get("edad") else "-")
+        + dato("Enrollment date", fecha_en(n.get("fecha_ingreso")))
+        + dato("Time in the program", tiempo_programa(n.get("fecha_ingreso")))
+        + dato("School", n.get("establecimiento") or "-")
+        + "</div>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        '<div class="pat-sec">Academic progress</div>'
+        '<div class="pat-sec-d">Grades by period.</div>',
+        unsafe_allow_html=True,
+    )
+    notas = (
+        adm.table("notas").select("periodo, comentario, foto_url, creado_en")
+        .eq("becado_id", n["id"]).order("creado_en", desc=True).execute().data
+    )
+    if not notas:
+        st.info("No grades have been recorded yet.")
+    for i, nota in enumerate(notas):
+        with st.expander(nota["periodo"], expanded=(i == 0)):
+            if nota["comentario"]:
+                st.write(nota["comentario"])
+            if nota["foto_url"]:
+                archivo_en(nota["foto_url"], adm)
+
+    st.markdown(
+        f'<div class="pie">{html.escape(PROGRAMA_EN)} · {html.escape(ORGANIZACION_EN)}<br>'
+        'Confidential information, for the exclusive use of the sponsor.</div>',
         unsafe_allow_html=True,
     )
 
@@ -380,26 +473,6 @@ def aviso_y_recargar(mensaje):
     st.rerun()
 
 
-with st.sidebar:
-    st.markdown(f'<div class="side-logo">{logo_html(40)}</div>', unsafe_allow_html=True)
-    st.markdown(
-        f'<div class="side-titulo">{html.escape(NOMBRE_PROGRAMA)}</div>'
-        f'<div class="side-sub">{html.escape(ORGANIZACION)}</div>'
-        '<div class="side-et">Menú</div>',
-        unsafe_allow_html=True,
-    )
-    seccion = st.radio("Menú", SECCIONES, key="seccion", label_visibility="collapsed")
-    st.divider()
-    st.caption(st.session_state.user.email)
-    if st.button("Cerrar sesión"):
-        sb.auth.sign_out()
-        del st.session_state["user"]
-        st.rerun()
-
-if "_aviso" in st.session_state:
-    st.success(st.session_state.pop("_aviso"))
-
-
 # ---------------- DATOS COMUNES ----------------
 hoy = hoy_gt()
 becados = sb.table("becados").select("*").order("nombre").execute().data
@@ -411,6 +484,86 @@ saldos = {
 nombres = {b["id"]: b["nombre"] for b in becados}
 pat_nombres = {p["id"]: p["nombre"] for p in patrocinadores}
 activos = [b for b in becados if b["estado"] == "activo"]
+
+# ---------------- PENDIENTES (se calculan en cada pantalla) ----------------
+mes_actual = hoy.replace(day=1).isoformat()
+don_mes = (
+    sb.table("donaciones").select("becado_id, monto, llego")
+    .eq("mes", mes_actual).execute().data
+)
+recibidas_ids = {d["becado_id"] for d in don_mes if d["llego"]}
+monto_recibido = sum(float(d["monto"] or 0) for d in don_mes if d["llego"])
+con_notas = {r["becado_id"] for r in sb.table("notas").select("becado_id").execute().data}
+sin_recibo = {}
+for g in sb.table("gastos").select("becado_id, recibo_url").execute().data:
+    if not g["recibo_url"]:
+        sin_recibo[g["becado_id"]] = sin_recibo.get(g["becado_id"], 0) + 1
+
+TIPOS = [
+    "Saldo bajo", "Donación pendiente", "Sin patrocinador",
+    "Sin notas", "Sin fotografía", "Gasto sin comprobante",
+]
+
+atencion = []  # lista de (becado, [(tipo, texto, vista_destino), ...])
+for b in activos:
+    temas = []
+    if saldos.get(b["id"], 0.0) < UMBRAL_SALDO_BAJO:
+        temas.append(("Saldo bajo", f"Saldo bajo ({usd(saldos.get(b['id'], 0.0))})", "Resumen"))
+    if b["id"] not in recibidas_ids and (
+        not b.get("fecha_ingreso") or b["fecha_ingreso"] <= hoy.isoformat()
+    ):
+        temas.append(("Donación pendiente", f"Donación de {MESES[hoy.month - 1]} pendiente", "Donaciones"))
+    if not b.get("patrocinador_id"):
+        temas.append(("Sin patrocinador", "Sin patrocinador", "Datos"))
+    if b["id"] not in con_notas:
+        temas.append(("Sin notas", "Sin notas registradas", "Notas"))
+    if not b.get("foto_url"):
+        temas.append(("Sin fotografía", "Sin fotografía", "Datos"))
+    if sin_recibo.get(b["id"]):
+        temas.append(
+            ("Gasto sin comprobante", f"{sin_recibo[b['id']]} gasto(s) sin comprobante", "Gastos")
+        )
+    if temas:
+        atencion.append((b, temas))
+atencion.sort(key=lambda x: -len(x[1]))
+total_pend = sum(len(t) for _, t in atencion)
+
+
+# ---------------- MENÚ LATERAL ----------------
+def etiqueta_menu(nombre):
+    if nombre == "Pendientes" and total_pend:
+        return f"Pendientes ({total_pend})"
+    return nombre
+
+
+with st.sidebar:
+    st.markdown(f'<div class="side-logo">{logo_html(40)}</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="side-titulo">{html.escape(NOMBRE_PROGRAMA)}</div>'
+        f'<div class="side-sub">{html.escape(ORGANIZACION)}</div>'
+        '<div class="side-et">Menú</div>',
+        unsafe_allow_html=True,
+    )
+    seccion = st.radio(
+        "Menú", SECCIONES, key="seccion", label_visibility="collapsed",
+        format_func=etiqueta_menu,
+    )
+    st.divider()
+    st.caption(st.session_state.user.email)
+    if st.button("Cerrar sesión"):
+        sb.auth.sign_out()
+        del st.session_state["user"]
+        st.session_state.pop("toast_inicio", None)
+        st.rerun()
+
+if "_aviso" in st.session_state:
+    st.success(st.session_state.pop("_aviso"))
+
+# Aviso al entrar (una sola vez por sesión)
+if "toast_inicio" not in st.session_state:
+    st.session_state["toast_inicio"] = True
+    if atencion:
+        st.toast(f"Tiene {total_pend} pendientes en {len(atencion)} becado(s). Vea la sección Pendientes.")
 
 
 # ---------------- REPORTES PDF (se usan desde el perfil) ----------------
@@ -664,13 +817,6 @@ if seccion == "Inicio":
     st.subheader(saludo)
     st.caption(f"{hoy.day} de {MESES[hoy.month - 1]} de {hoy.year}")
 
-    mes_actual = hoy.replace(day=1).isoformat()
-    don_mes = (
-        sb.table("donaciones").select("becado_id, monto, llego")
-        .eq("mes", mes_actual).execute().data
-    )
-    recibidas_ids = {d["becado_id"] for d in don_mes if d["llego"]}
-    monto_recibido = sum(float(d["monto"] or 0) for d in don_mes if d["llego"])
     recibidas_activos = len([b for b in activos if b["id"] in recibidas_ids])
 
     k1, k2, k3, k4 = st.columns(4)
@@ -678,33 +824,6 @@ if seccion == "Inicio":
     k2.metric(f"Donaciones de {MESES[hoy.month - 1]}", f"{recibidas_activos} de {len(activos)}")
     k3.metric("Recibido este mes", usd(monto_recibido))
     k4.metric("Saldo total", usd(sum(saldos.values())))
-
-    con_notas = {r["becado_id"] for r in sb.table("notas").select("becado_id").execute().data}
-    sin_recibo = {}
-    for g in sb.table("gastos").select("becado_id, recibo_url").execute().data:
-        if not g["recibo_url"]:
-            sin_recibo[g["becado_id"]] = sin_recibo.get(g["becado_id"], 0) + 1
-
-    atencion = []
-    for b in activos:
-        temas = []
-        if saldos.get(b["id"], 0.0) < UMBRAL_SALDO_BAJO:
-            temas.append(("Saldo bajo", "Resumen"))
-        if b["id"] not in recibidas_ids and (
-            not b.get("fecha_ingreso") or b["fecha_ingreso"] <= hoy.isoformat()
-        ):
-            temas.append(("Donación pendiente", "Donaciones"))
-        if not b.get("patrocinador_id"):
-            temas.append(("Sin patrocinador", "Datos"))
-        if b["id"] not in con_notas:
-            temas.append(("Sin notas", "Notas"))
-        if not b.get("foto_url"):
-            temas.append(("Sin fotografía", "Datos"))
-        if sin_recibo.get(b["id"]):
-            temas.append((f"{sin_recibo[b['id']]} gasto(s) sin comprobante", "Gastos"))
-        if temas:
-            atencion.append((b, temas))
-    atencion.sort(key=lambda x: -len(x[1]))
 
     st.markdown("#### Requiere atención")
     if not atencion:
@@ -714,18 +833,21 @@ if seccion == "Inicio":
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"{len(atencion)} becado(s) con pendientes")
-        for b, temas in atencion[:8]:
+        h1, h2 = st.columns([4, 1.6])
+        h1.caption(f"{total_pend} pendientes en {len(atencion)} becado(s)")
+        h2.button(
+            f"Ver todos ({total_pend})", key="inicio_ver_todos", on_click=ir_a,
+            args=("Pendientes",), use_container_width=True,
+        )
+        for b, temas in atencion[:5]:
             c1, c2, c3 = st.columns([2.4, 5, 1.2])
             c1.markdown(f"**{b['nombre']}**")
-            c2.caption(" · ".join(t for t, _ in temas))
+            c2.caption(" · ".join(t for _, t, _ in temas))
             c3.button(
                 "Abrir", key=f"at_{b['id']}", on_click=ir_a,
-                args=("Perfil del becado", b["id"], temas[0][1]),
+                args=("Perfil del becado", b["id"], temas[0][2]),
                 use_container_width=True,
             )
-        if len(atencion) > 8:
-            st.caption(f"Y {len(atencion) - 8} más. Consulte la sección Becados.")
 
     st.markdown("#### Accesos rápidos")
     q1, q2, q3 = st.columns(3)
@@ -735,6 +857,50 @@ if seccion == "Inicio":
               args=("Nuevo becado",), use_container_width=True)
     q3.button("Ver análisis", key="q_ana", on_click=ir_a,
               args=("Análisis",), use_container_width=True)
+
+
+# =====================================================================
+# PENDIENTES (LISTA COMPLETA)
+# =====================================================================
+if seccion == "Pendientes":
+    st.subheader("Pendientes")
+    if not atencion:
+        st.markdown(
+            '<div class="alerta ok"><div class="alerta-t">Sin pendientes</div>'
+            '<div class="alerta-d">Todo está al día.</div></div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        conteo = {t: 0 for t in TIPOS}
+        for _, temas in atencion:
+            for tipo, _, _ in temas:
+                conteo[tipo] += 1
+
+        filtro_tipo = st.selectbox(
+            "Filtrar por tipo", ["Todos"] + [t for t in TIPOS if conteo[t]],
+            format_func=lambda t: (
+                f"Todos ({total_pend})" if t == "Todos" else f"{t} ({conteo[t]})"
+            ),
+        )
+
+        filas_p = []
+        for b, temas in atencion:
+            mostrados = [x for x in temas if filtro_tipo == "Todos" or x[0] == filtro_tipo]
+            if mostrados:
+                filas_p.append((b, mostrados))
+
+        st.caption(
+            f"{sum(len(m) for _, m in filas_p)} pendientes en {len(filas_p)} becado(s)"
+        )
+        for b, mostrados in filas_p:
+            c1, c2, c3 = st.columns([2.4, 5, 1.2])
+            c1.markdown(f"**{b['nombre']}**")
+            c2.caption(" · ".join(t for _, t, _ in mostrados))
+            c3.button(
+                "Abrir", key=f"pd_{b['id']}", on_click=ir_a,
+                args=("Perfil del becado", b["id"], mostrados[0][2]),
+                use_container_width=True,
+            )
 
 
 # =====================================================================
@@ -993,7 +1159,7 @@ if seccion == "Perfil del becado":
         if vista == "Notas":
             st.markdown("#### Registrar notas")
             with st.form("p_form_nota", clear_on_submit=True):
-                periodo = st.text_input("Período (ej. Bimestre 1 - 2027)")
+                periodo = st.text_input("Período (ej. Quarter 1 - 2027)")
                 comentario = st.text_area("Comentario (opcional)")
                 foto_n = st.file_uploader(
                     "Fotografía o PDF de las notas", type=["png", "jpg", "jpeg", "pdf"]
@@ -1016,6 +1182,11 @@ if seccion == "Perfil del becado":
                         aviso_y_recargar("Notas guardadas.")
                     except Exception as e:
                         st.error(f"No se pudo guardar: {e}")
+
+            st.caption(
+                "Recuerde: el período y el comentario los lee el patrocinador en inglés. "
+                "Escríbalos en inglés."
+            )
 
             notas = (
                 sb.table("notas").select("periodo, comentario, foto_url, creado_en")
