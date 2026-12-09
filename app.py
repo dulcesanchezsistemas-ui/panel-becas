@@ -30,7 +30,7 @@ st.set_page_config(
 BUCKET = "documentos"
 ESTADOS = ["activo", "postulante", "retirado"]
 SECCIONES = [
-    "Resumen", "Nuevo becado", "Editar becado",
+    "Resumen", "Becados", "Nuevo becado", "Editar becado",
     "Donaciones", "Gastos", "Notas", "Patrocinadores", "Reportes",
 ]
 APP_URL = st.secrets.get("APP_URL", "http://localhost:8501").rstrip("/")
@@ -1015,6 +1015,53 @@ if seccion == "Reportes":
             "Si registra movimientos nuevos, vuelva a presionar el botón "
             "de preparar para que el documento incluya los cambios."
         )
+
+
+# ---------------- BECADOS (LISTA COMPLETA) ----------------
+if seccion == "Becados":
+    st.subheader("Becados registrados")
+    saldos_b = {
+        s["id"]: float(s["saldo"] or 0)
+        for s in sb.table("saldo_becados").select("id, saldo").execute().data
+    }
+    pats_b = {
+        p["id"]: p["nombre"]
+        for p in sb.table("patrocinadores").select("id, nombre").execute().data
+    }
+
+    f1, f2 = st.columns([2, 1])
+    texto = f1.text_input("Buscar por nombre, carrera o establecimiento")
+    filtro = f2.selectbox("Estado", ["Todos"] + ESTADOS)
+
+    filas = []
+    for b in becados:
+        if filtro != "Todos" and b["estado"] != filtro:
+            continue
+        contenido = " ".join(
+            str(b.get(k) or "") for k in ("nombre", "carrera", "establecimiento")
+        ).lower()
+        if texto.strip().lower() not in contenido:
+            continue
+        filas.append({
+            "nombre": b["nombre"],
+            "edad": b["edad"],
+            "carrera": b["carrera"],
+            "establecimiento": b["establecimiento"],
+            "estado": b["estado"],
+            "fecha_ingreso": b["fecha_ingreso"],
+            "patrocinador": pats_b.get(b.get("patrocinador_id"), "Sin asignar"),
+            "monto_mensual": b["monto_mensual"],
+            "saldo": saldos_b.get(b["id"], 0.0),
+        })
+
+    st.caption(f"Mostrando {len(filas)} de {len(becados)} becados")
+    if filas:
+        st.dataframe(
+            filas, hide_index=True, width="stretch",
+            column_config={**CFG_BECADOS, "patrocinador": "Patrocinador"},
+        )
+    else:
+        st.info("No hay becados que coincidan con la búsqueda.")
 # ---------------- RESUMEN ----------------
 if seccion == "Resumen":
     UMBRAL_SALDO_BAJO = 50.0  # cambia este valor si lo necesitas
