@@ -1263,9 +1263,57 @@ if seccion == "Patrocinadores":
             except Exception as e:
                 st.error(f"No se pudo guardar: {e}")
 
+    if seccion == "Patrocinadores":
+    st.subheader("Patrocinadores")
+    with st.form("nuevo_pat", clear_on_submit=True):
+        p_nombre = st.text_input("Nombre del patrocinador")
+        p_correo = st.text_input("Correo (opcional)")
+        ok_pat = st.form_submit_button("Registrar patrocinador", type="primary")
+
+    if ok_pat:
+        if not p_nombre.strip():
+            st.error("El nombre es obligatorio.")
+        else:
+            try:
+                sb.table("patrocinadores").insert({
+                    "nombre": p_nombre.strip(),
+                    "correo": p_correo.strip() or None,
+                }).execute()
+                aviso_y_recargar(f"Se registró a {p_nombre.strip()}.")
+            except Exception as e:
+                st.error(f"No se pudo guardar: {e}")
+
+    if patrocinadores and becados:
+        st.markdown("#### Asignar becado a un patrocinador")
+        opciones_a = [None] + list(pat_nombres.keys())
+        a_becado = st.selectbox(
+            "Becado", options=list(nombres.keys()),
+            format_func=lambda i: nombres[i], key="asig_becado",
+        )
+        b_sel = next(x for x in becados if x["id"] == a_becado)
+        actual_id = b_sel.get("patrocinador_id")
+        st.caption(
+            f"Patrocinador actual: {pat_nombres[actual_id]}"
+            if actual_id in pat_nombres else "Patrocinador actual: ninguno"
+        )
+        with st.form(f"asignar_pat_{a_becado}"):
+            a_pat = st.selectbox(
+                "Patrocinador", options=opciones_a,
+                index=opciones_a.index(actual_id) if actual_id in opciones_a else 0,
+                format_func=lambda i: "Sin patrocinador" if i is None else pat_nombres[i],
+            )
+            ok_asig = st.form_submit_button("Asignar", type="primary")
+        if ok_asig:
+            try:
+                sb.table("becados").update({"patrocinador_id": a_pat}).eq(
+                    "id", a_becado
+                ).execute()
+                aviso_y_recargar("Asignación guardada.")
+            except Exception as e:
+                st.error(f"No se pudo asignar: {e}")
+
     if patrocinadores:
         st.markdown("#### Enlaces de seguimiento")
-        st.caption("Para asignar un becado a un patrocinador, abra el perfil del becado y vaya a la sección Datos.")
         for p in patrocinadores:
             apoya = [b for b in becados if b.get("patrocinador_id") == p["id"]]
             nombres_apoya = ", ".join(b["nombre"] for b in apoya) or "sin asignar"
