@@ -662,16 +662,24 @@ if seccion == "Patrocinadores":
             except Exception as e:
                 st.error(f"No se pudo guardar: {e}")
 
-    if patrocinadores and becados:
+        if patrocinadores and becados:
         st.subheader("Asignar becado a un patrocinador")
         pat_nombres = {p["id"]: p["nombre"] for p in patrocinadores}
-        with st.form("asignar_pat", clear_on_submit=True):
-            a_becado = st.selectbox(
-                "Becado", options=list(nombres.keys()), format_func=lambda i: nombres[i]
-            )
+        opciones_p = [None] + list(pat_nombres.keys())
+        a_becado = st.selectbox(
+            "Becado", options=list(nombres.keys()),
+            format_func=lambda i: nombres[i], key="asig_becado",
+        )
+        b_sel = next(x for x in becados if x["id"] == a_becado)
+        actual_id = b_sel.get("patrocinador_id")
+        st.caption(
+            f"Patrocinador actual: {pat_nombres[actual_id]}"
+            if actual_id in pat_nombres else "Patrocinador actual: ninguno"
+        )
+        with st.form(f"asignar_pat_{a_becado}"):
             a_pat = st.selectbox(
-                "Patrocinador",
-                options=[None] + list(pat_nombres.keys()),
+                "Patrocinador", options=opciones_p,
+                index=opciones_p.index(actual_id) if actual_id in opciones_p else 0,
                 format_func=lambda i: "Sin patrocinador" if i is None else pat_nombres[i],
             )
             ok_asig = st.form_submit_button("Asignar", type="primary")
