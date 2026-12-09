@@ -685,6 +685,25 @@ if seccion == "Patrocinadores":
 
 # ---------------- RESUMEN ----------------
 if seccion == "Resumen":
+    UMBRAL_SALDO_BAJO = 50.0  # cambia este valor si lo necesitas
+    MESES = [
+        "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+        "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+    ]
+
+    st.markdown(
+        """<style>
+        .alerta {border: 1px solid #E3E8EE; border-left: 4px solid #B08D57;
+                 border-radius: 10px; padding: 14px 18px; margin-bottom: 10px;
+                 background: #FFFFFF;}
+        .alerta.critica {border-left-color: #9B2C2C;}
+        .alerta.ok {border-left-color: #2F7D5B;}
+        .alerta-t {font-weight: 600; color: #0F2A43;}
+        .alerta-d {color: #5B6B7B; font-size: .92rem; margin-top: 4px;}
+        </style>""",
+        unsafe_allow_html=True,
+    )
+
     st.subheader("Resumen general")
     datos = (
         sb.table("becados")
@@ -707,6 +726,90 @@ if seccion == "Resumen":
     k2.metric("Postulantes", len(postulantes))
     k3.metric("Aporte mensual", f"${aporte_total:,.2f}")
     k4.metric("Saldo total", f"${sum(saldos.values()):,.2f}")
+
+    # ---------------- ALERTAS ----------------
+    hoy = date.today()
+    mes_actual = hoy.replace(day=1).isoformat()
+    activos_b = [b for b in becados if b["estado"] == "activo"]
+
+    recibidas = {
+        r["becado_id"]
+        for r in sb.table("donaciones").select("becado_id")
+        .eq("mes", mes_actual).eq("llego", True).execute().data
+    }
+    con_notas = {r["becado_id"] for r in sb.table("notas").select("becado_id").execute().data}
+    gastos_todos = sb.table("gastos").select("becado_id, recibo_url").execute().data
+
+    pendientes = [
+        b["nombre"] for b in activos_b
+        if b["id"] not in recibidas
+        and (not b.get("fecha_ingreso") or b["fecha_ingreso"] <= hoy.isoformat())
+    ]
+    sin_patrocinador = [b["nombre"] for b in activos_b if not b.get("patrocinador_id")]
+    bajos = sorted(
+        (b for b in activos_b if saldos.get(b["id"], 0.0) < UMBRAL_SALDO_BAJO),
+        key=lambda b: saldos.get(b["id"], 0.0),
+    )
+    saldo_bajo = [f"{b['nombre']} (${saldos.get(b['id'], 0.0):,.2f})" for b in bajos]
+    hay_negativo = any(saldos.get(b["id"], 0.0) < 0 for b in bajos)
+    sin_notas = [b["nombre"] for b in activos_b if b["id"] not in con_notas]
+    sin_foto = [b["nombre"] for b in activos_b if not b.get("foto_url")]
+
+    conteo_sin_recibo = {}
+    for g in gastos_todos:
+        if not g["recibo_url"]:
+            conteo_sin_recibo[g["becado_id"]] = conteo_sin_recibo.get(g["becado_id"], 0) + 1
+    sin_comprobante = [
+        f"{nombres.get(bid, 'Sin nombre')} ({n})" for bid, n in conteo_sin_recibo.items()
+    ]
+
+    def tarjeta(titulo, items, nivel="atencion", detalle=""):
+        mostrados = ", ".join(html.escape(i) for i in items[:12])
+        if len(items) > 12:
+            mostrados += f" y {len(items) - 12} más"
+        extra = f'<div class="alerta-d">{html.escape(detalle)}</div>' if detalle else ""
+        clase = "alerta critica" if nivel == "critica" else "alerta"
+        st.markdown(
+            f'<div class="{clase}"><div class="alerta-t">{html.escape(titulo)} ({len(items)})</div>'
+            f'<div class="alerta-d">{mostrados}</div>{extra}</div>',
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("#### Alertas")
+    st.caption(f"Revisión de becados activos al {hoy.day} de {MESES[hoy.month - 1]} de {hoy.year}.")
+
+    hay_alertas = False
+    if pendientes:
+        hay_alertas = True
+        tarjeta(f"Donaciones pendientes de {MESES[hoy.month - 1]}", pendientes)
+    if saldo_bajo:
+        hay_alertas = True
+        tarjeta(
+            "Saldo bajo o negativo", saldo_bajo,
+            "critica" if hay_negativo else "atencion",
+            f"Se considera bajo un saldo menor a ${UMBRAL_SALDO_BAJO:,.2f}.",
+        )
+    if sin_patrocinador:
+        hay_alertas = True
+        tarjeta("Becados sin patrocinador", sin_patrocinador)
+    if sin_notas:
+        hay_alertas = True
+        tarjeta("Becados sin notas registradas", sin_notas)
+    if sin_foto:
+        hay_alertas = True
+        tarjeta("Becados sin fotografía", sin_foto)
+    if sin_comprobante:
+        hay_alertas = True
+        tarjeta(
+            "Gastos sin comprobante", sin_comprobante,
+            detalle="Entre paréntesis, la cantidad de gastos sin recibo.",
+        )
+    if not hay_alertas:
+        st.markdown(
+            '<div class="alerta ok"><div class="alerta-t">Sin pendientes</div>'
+            '<div class="alerta-d">Todo está al día.</div></div>',
+            unsafe_allow_html=True,
+        )
 
     st.markdown("#### Becados registrados")
     for d in datos:
