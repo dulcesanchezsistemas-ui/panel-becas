@@ -2,12 +2,12 @@ import base64
 import html
 import io
 import os
+import re
+import unicodedata
 import uuid
 import streamlit as st
 from datetime import date
 from PIL import Image, ImageOps
-import re
-import unicodedata
 from supabase import create_client
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -31,7 +31,7 @@ BUCKET = "documentos"
 ESTADOS = ["activo", "postulante", "retirado"]
 SECCIONES = [
     "Resumen", "Becados", "Nuevo becado", "Editar becado",
-    "Donaciones", "Gastos", "Notas", "Patrocinadores", "Reportes",
+    "Donaciones", "Gastos", "Notas", "Patrocinadores", "Reportes", "Mi cuenta",
 ]
 APP_URL = st.secrets.get("APP_URL", "http://localhost:8501").rstrip("/")
 
@@ -662,7 +662,7 @@ if seccion == "Patrocinadores":
             except Exception as e:
                 st.error(f"No se pudo guardar: {e}")
 
-        if patrocinadores and becados:
+    if patrocinadores and becados:
         st.subheader("Asignar becado a un patrocinador")
         pat_nombres = {p["id"]: p["nombre"] for p in patrocinadores}
         opciones_p = [None] + list(pat_nombres.keys())
@@ -700,6 +700,28 @@ if seccion == "Patrocinadores":
             with st.expander(f"{p['nombre']}  ·  apoya a: {', '.join(apoya) or 'sin asignar'}"):
                 st.code(f"{APP_URL}/?t={p['token_acceso']}", language=None)
                 st.caption("Quien tenga este enlace ve únicamente a los becados de este patrocinador.")
+
+# ---------------- MI CUENTA ----------------
+if seccion == "Mi cuenta":
+    st.subheader("Mi cuenta")
+    st.caption(f"Sesión iniciada como {st.session_state.user.email}")
+    st.markdown("#### Cambiar contraseña")
+    with st.form("form_clave", clear_on_submit=True):
+        nueva = st.text_input("Nueva contraseña", type="password")
+        repetir = st.text_input("Repetir nueva contraseña", type="password")
+        ok_clave = st.form_submit_button("Cambiar contraseña", type="primary")
+
+    if ok_clave:
+        if len(nueva) < 8:
+            st.error("La contraseña debe tener al menos 8 caracteres.")
+        elif nueva != repetir:
+            st.error("Las contraseñas no coinciden.")
+        else:
+            try:
+                sb.auth.update_user({"password": nueva})
+                st.success("Su contraseña fue actualizada.")
+            except Exception as e:
+                st.error(f"No se pudo cambiar la contraseña: {e}")
 
 # ---------------- REPORTES (PDF) ----------------
 MESES_PDF = [
@@ -1024,7 +1046,6 @@ if seccion == "Reportes":
             "de preparar para que el documento incluya los cambios."
         )
 
-
 # ---------------- BECADOS (LISTA COMPLETA) ----------------
 if seccion == "Becados":
     st.subheader("Becados registrados")
@@ -1070,6 +1091,7 @@ if seccion == "Becados":
         )
     else:
         st.info("No hay becados que coincidan con la búsqueda.")
+
 # ---------------- RESUMEN ----------------
 if seccion == "Resumen":
     UMBRAL_SALDO_BAJO = 50.0  # cambia este valor si lo necesitas
@@ -1198,10 +1220,7 @@ if seccion == "Resumen":
             unsafe_allow_html=True,
         )
 
-
-
-
-        # ---------------- GRÁFICAS ----------------
+    # ---------------- GRÁFICAS ----------------
     import altair as alt
     import pandas as pd
 
@@ -1304,9 +1323,6 @@ if seccion == "Resumen":
         else:
             st.info("Aún no hay donaciones recibidas en los últimos 12 meses.")
 
-
-
-    
     st.markdown("#### Becados registrados")
     for d in datos:
         d["saldo"] = saldos.get(d.pop("id"), 0)
