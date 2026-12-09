@@ -811,6 +811,115 @@ if seccion == "Resumen":
             unsafe_allow_html=True,
         )
 
+
+
+
+        # ---------------- GRÁFICAS ----------------
+    import altair as alt
+    import pandas as pd
+
+    NAVY, DORADO = "#0F2A43", "#B08D57"
+
+    def estilo(grafica):
+        return (
+            grafica.configure_axis(
+                labelColor="#5B6B7B", titleColor="#5B6B7B",
+                gridColor="#EEF1F5", domainColor="#D5DCE4",
+            ).configure_view(strokeWidth=0)
+        )
+
+    st.markdown("#### Gráficas")
+
+    # 1. Saldo por becado (solo activos)
+    st.markdown("**Saldo por becado**")
+    if activos:
+        df_saldo = pd.DataFrame(
+            [{"Becado": d["nombre"], "Saldo (USD)": saldos.get(d["id"], 0.0)} for d in activos]
+        )
+        g1 = (
+            alt.Chart(df_saldo)
+            .mark_bar(color=NAVY, cornerRadiusEnd=3)
+            .encode(
+                x=alt.X("Saldo (USD):Q", title="Saldo (USD)"),
+                y=alt.Y("Becado:N", sort="-x", title=None),
+                tooltip=["Becado", alt.Tooltip("Saldo (USD):Q", format="$,.2f")],
+            )
+            .properties(height=max(120, 34 * len(df_saldo) + 30))
+        )
+        st.altair_chart(estilo(g1), width="stretch")
+    else:
+        st.info("Aún no hay becados activos para graficar.")
+
+    col_a, col_b = st.columns(2)
+
+    # 2. Gastos por concepto
+    with col_a:
+        st.markdown("**Gastos por concepto**")
+        gastos_c = sb.table("gastos").select("concepto, monto").execute().data
+        if gastos_c:
+            df_g = pd.DataFrame(gastos_c)
+            df_g["monto"] = df_g["monto"].astype(float)
+            df_g = df_g.groupby("concepto", as_index=False)["monto"].sum()
+            df_g.columns = ["Concepto", "Total (USD)"]
+            g2 = (
+                alt.Chart(df_g)
+                .mark_bar(color=DORADO, cornerRadiusEnd=3)
+                .encode(
+                    x=alt.X("Concepto:N", sort="-y", title=None,
+                            axis=alt.Axis(labelAngle=-30)),
+                    y=alt.Y("Total (USD):Q", title="Total (USD)"),
+                    tooltip=["Concepto", alt.Tooltip("Total (USD):Q", format="$,.2f")],
+                )
+                .properties(height=280)
+            )
+            st.altair_chart(estilo(g2), width="stretch")
+        else:
+            st.info("Aún no hay gastos registrados.")
+
+    # 3. Aportes recibidos por mes (últimos 12 meses)
+    with col_b:
+        st.markdown("**Aportes recibidos por mes**")
+        claves = []
+        anio, mes_n = hoy.year, hoy.month
+        for _ in range(12):
+            claves.append(f"{anio}-{mes_n:02d}")
+            mes_n -= 1
+            if mes_n == 0:
+                mes_n, anio = 12, anio - 1
+        claves.reverse()
+        etiquetas = {k: f"{MESES[int(k[5:]) - 1][:3].capitalize()} {k[:4]}" for k in claves}
+
+        don_r = (
+            sb.table("donaciones").select("mes, monto").eq("llego", True).execute().data
+        )
+        totales = {k: 0.0 for k in claves}
+        for r in don_r:
+            clave = str(r["mes"])[:7]
+            if clave in totales:
+                totales[clave] += float(r["monto"] or 0)
+
+        if any(v > 0 for v in totales.values()):
+            df_m = pd.DataFrame(
+                [{"Mes": etiquetas[k], "Aportes (USD)": totales[k]} for k in claves]
+            )
+            g3 = (
+                alt.Chart(df_m)
+                .mark_bar(color=NAVY, cornerRadiusEnd=3)
+                .encode(
+                    x=alt.X("Mes:N", sort=[etiquetas[k] for k in claves], title=None,
+                            axis=alt.Axis(labelAngle=-45)),
+                    y=alt.Y("Aportes (USD):Q", title="Aportes (USD)"),
+                    tooltip=["Mes", alt.Tooltip("Aportes (USD):Q", format="$,.2f")],
+                )
+                .properties(height=280)
+            )
+            st.altair_chart(estilo(g3), width="stretch")
+        else:
+            st.info("Aún no hay donaciones recibidas en los últimos 12 meses.")
+
+
+
+    
     st.markdown("#### Becados registrados")
     for d in datos:
         d["saldo"] = saldos.get(d.pop("id"), 0)
