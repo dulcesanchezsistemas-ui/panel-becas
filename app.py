@@ -37,6 +37,7 @@ SECCIONES = [
 ]
 VISTAS = ["Resumen", "Donaciones", "Gastos", "Notas", "Datos"]
 UMBRAL_SALDO_BAJO = 50.0  # saldo menor a este monto se considera bajo
+TIPO_CAMBIO_SUGERIDO = 7.63  # quetzales por dólar; se puede cambiar al registrar cada gasto
 APP_URL = st.secrets.get("APP_URL", "http://localhost:8501").rstrip("/")
 
 TZ = timezone(timedelta(hours=-6))  # hora de Guatemala
@@ -241,9 +242,12 @@ CFG_DON = {
     "fecha_recibida": "Fecha de recepción",
 }
 CFG_GAS = {
-    "fecha": "Fecha", "monto": dinero("Monto"),
+    "fecha": "Fecha", "monto": dinero("Monto ($)"),
+    "monto_gtq": st.column_config.NumberColumn("Pagado en quetzales", format="Q%.2f"),
+    "tipo_cambio": st.column_config.NumberColumn("Tipo de cambio", format="%.4f"),
     "concepto": "Concepto", "detalle": "Detalle",
 }
+COLS_GASTO = ("fecha", "monto", "monto_gtq", "tipo_cambio", "concepto", "detalle")
 
 
 def dato(etiqueta, valor):
@@ -787,8 +791,13 @@ def pdf_estado(b, patrocinador, donaciones, gastos):
     if gastos:
         filas = [["Fecha", "Concepto", "Detalle", "Monto", "Comprobante"]]
         for g in gastos:
+            detalle_txt = g.get("detalle") or "-"
+            if g.get("monto_gtq") and g.get("tipo_cambio"):
+                detalle_txt += (
+                    f" (Q{float(g['monto_gtq']):,.2f} a Q{float(g['tipo_cambio']):.2f} por $1)"
+                )
             filas.append([
-                fmt_fecha(g["fecha"]), g["concepto"], par(g.get("detalle") or "-", ST["peq"]),
+                fmt_fecha(g["fecha"]), g["concepto"], par(detalle_txt, ST["peq"]),
                 usd(g["monto"]), "Sí" if g.get("recibo_url") else "No",
             ])
         story.append(tabla_movimientos(
@@ -1005,7 +1014,8 @@ if seccion == "Perfil del becado":
                 .eq("becado_id", bid_p).order("mes", desc=True).execute().data
             )
             gas_p = (
-                sb.table("gastos").select("fecha, monto, concepto, detalle, recibo_url")
+                sb.table("gastos")
+                .select("fecha, monto, concepto, detalle, recibo_url, monto_gtq, tipo_cambio")
                 .eq("becado_id", bid_p).order("fecha", desc=True).execute().data
             )
             fondo = float(b.get("saldo_inicial") or 0)
@@ -1028,7 +1038,8 @@ if seccion == "Perfil del becado":
                 st.markdown("#### Últimos gastos")
                 if gas_p:
                     st.dataframe(
-                        [{k: v for k, v in g.items() if k != "recibo_url"} for g in gas_p[:6]],
+                        [{k: g.get(k) for k in ("fecha", "monto", "concepto", "detalle")}
+                         for g in gas_p[:6]],
                         hide_index=True, width="stretch", column_config=CFG_GAS,
                     )
                 else:
@@ -1110,9 +1121,32 @@ if seccion == "Perfil del becado":
         # ---------- Gastos ----------
         if vista == "Gastos":
             st.markdown("#### Registrar gasto")
+            moneda = st.radio(
+                "Moneda del pago", ["Dólares (USD)", "Quetzales (GTQ)"],
+                horizontal=True, key="gasto_moneda",
+            )
+            en_gtq = moneda.startswith("Quetzales")
             with st.form("p_form_gasto", clear_on_submit=True):
                 fecha_g = st.date_input("Fecha del pago", value=hoy)
-                monto_g = st.number_input("Monto ($)", min_value=0.0, value=0.0, step=1.0)
+                if en_gtq:
+                    monto_g = st.number_input(
+                        "Monto pagado (Q)", min_value=0.0, value=0.0, step=1.0
+                    )
+                    tipo_cambio = st.number_input(
+                        "Tipo de cambio (quetzales por 1 dólar)",
+                        min_value=5.0, max_value=10.0,
+                        value=TIPO_CAMBIO_SUGERIDO, step=0.01, format="%.4f",
+                    )
+                    st.caption(
+                        "El sistema descuenta del saldo el equivalente en dólares "
+                        "(quetzales ÷ tipo de cambio). Use el tipo de cambio con el que "
+                        "realmente cambió el dinero."
+                    )
+                else:
+                    monto_g = st.number_input(
+                        "Monto pagado ($)", min_value=0.0, value=0.0, step=1.0
+                    )
+                    tipo_cambio = None
                 concepto = st.selectbox(
                     "Concepto",
                     ["Colegiatura", "Útiles", "Uniforme", "Transporte", "Alimentación", "Otro"],
@@ -1127,32 +1161,48 @@ if seccion == "Perfil del becado":
                     st.error("El monto debe ser mayor que 0.")
                 else:
                     try:
+                        if en_gtq:
+                            monto_usd = round(monto_g / tipo_cambio, 2)
+                            extra = {"monto_gtq": monto_g, "tipo_cambio": tipo_cambio}
+                            mensaje = (
+                                f"Gasto guardado: Q{monto_g:,.2f} equivalen a "
+                                f"{usd(monto_usd)} (tipo de cambio {tipo_cambio:.2f})."
+                            )
+                        else:
+                            monto_usd = monto_g
+                            extra = {}
+                            mensaje = "Gasto guardado."
                         ruta = subir_archivo(recibo, bid_p, "recibos") if recibo else None
                         sb.table("gastos").insert({
                             "becado_id": bid_p,
                             "fecha": fecha_g.isoformat(),
-                            "monto": monto_g,
+                            "monto": monto_usd,
                             "concepto": concepto,
                             "detalle": detalle.strip() or None,
                             "recibo_url": ruta,
+                            **extra,
                         }).execute()
-                        aviso_y_recargar("Gasto guardado.")
+                        aviso_y_recargar(mensaje)
                     except Exception as e:
                         st.error(f"No se pudo guardar: {e}")
 
             gastos = (
-                sb.table("gastos").select("fecha, monto, concepto, detalle, recibo_url")
+                sb.table("gastos")
+                .select("fecha, monto, concepto, detalle, recibo_url, monto_gtq, tipo_cambio")
                 .eq("becado_id", bid_p).order("fecha", desc=True).execute().data
             )
             if gastos:
                 st.markdown("#### Historial")
                 st.dataframe(
-                    [{k: v for k, v in g.items() if k != "recibo_url"} for g in gastos],
+                    [{k: g.get(k) for k in COLS_GASTO} for g in gastos],
                     hide_index=True, width="stretch", column_config=CFG_GAS,
                 )
                 for g in gastos:
                     if g["recibo_url"]:
-                        with st.expander(f"Comprobante: {g['fecha']} · {g['concepto']} · ${g['monto']}"):
+                        etiqueta = f"Comprobante: {g['fecha']} · {g['concepto']} · ${g['monto']}"
+                        if g.get("monto_gtq"):
+                            etiqueta += f" (Q{float(g['monto_gtq']):,.2f})"
+                        with st.expander(etiqueta):
                             mostrar_archivo(g["recibo_url"])
 
         # ---------- Notas ----------
