@@ -5,7 +5,6 @@ import os
 import re
 import unicodedata
 import uuid
-import altair as alt
 import pandas as pd
 import streamlit as st
 from datetime import date, datetime, timedelta, timezone
@@ -32,8 +31,8 @@ st.set_page_config(
 BUCKET = "documentos"
 ESTADOS = ["activo", "postulante", "retirado"]
 SECCIONES = [
-    "Inicio", "Pendientes", "Becados", "Perfil del becado", "Donaciones del mes",
-    "Nuevo becado", "Patrocinadores", "Análisis", "Mi cuenta",
+    "Inicio", "Becados", "Perfil del becado", "Donaciones del mes",
+    "Nuevo becado", "Patrocinadores", "Mi cuenta",
 ]
 VISTAS = ["Resumen", "Donaciones", "Gastos", "Notas", "Datos"]
 UMBRAL_SALDO_BAJO = 50.0  # saldo menor a este monto se considera bajo
@@ -76,6 +75,17 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
         letter-spacing: .01em; padding: .45rem 1.2rem;}
 [data-testid="stForm"] {border: 1px solid #E3E8EE; border-radius: 12px; padding: 22px;}
 [data-testid="stExpander"] {border: 1px solid #E3E8EE; border-radius: 10px;}
+
+/* ---------- Pestañas del perfil (botones de sección) ---------- */
+[data-testid="stButtonGroup"] button {
+        font-weight: 600; font-size: 1rem; padding: .65rem 1.5rem;
+        border: 1px solid #C9D2DC; color: #0F2A43;}
+[data-testid="stButtonGroup"] button:hover {border-color: #0F2A43;}
+[data-testid="stBaseButton-segmented_controlActive"] {
+        background: #0F2A43 !important; border-color: #0F2A43 !important;}
+[data-testid="stBaseButton-segmented_controlActive"] p,
+[data-testid="stBaseButton-segmented_controlActive"] span {
+        color: #FFFFFF !important;}
 
 .alerta {border: 1px solid #E3E8EE; border-left: 4px solid #B08D57;
          border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; background: #FFFFFF;}
@@ -489,7 +499,7 @@ nombres = {b["id"]: b["nombre"] for b in becados}
 pat_nombres = {p["id"]: p["nombre"] for p in patrocinadores}
 activos = [b for b in becados if b["estado"] == "activo"]
 
-# ---------------- PENDIENTES (se calculan en cada pantalla) ----------------
+# ---------------- PENDIENTES (alimentan la campana) ----------------
 mes_actual = hoy.replace(day=1).isoformat()
 don_mes = (
     sb.table("donaciones").select("becado_id, monto, llego")
@@ -503,30 +513,23 @@ for g in sb.table("gastos").select("becado_id, recibo_url").execute().data:
     if not g["recibo_url"]:
         sin_recibo[g["becado_id"]] = sin_recibo.get(g["becado_id"], 0) + 1
 
-TIPOS = [
-    "Saldo bajo", "Donación pendiente", "Sin patrocinador",
-    "Sin notas", "Sin fotografía", "Gasto sin comprobante",
-]
-
-atencion = []  # lista de (becado, [(tipo, texto, vista_destino), ...])
+atencion = []  # lista de (becado, [(texto, vista_destino), ...])
 for b in activos:
     temas = []
     if saldos.get(b["id"], 0.0) < UMBRAL_SALDO_BAJO:
-        temas.append(("Saldo bajo", f"Saldo bajo ({usd(saldos.get(b['id'], 0.0))})", "Resumen"))
+        temas.append((f"Saldo bajo ({usd(saldos.get(b['id'], 0.0))})", "Resumen"))
     if b["id"] not in recibidas_ids and (
         not b.get("fecha_ingreso") or b["fecha_ingreso"] <= hoy.isoformat()
     ):
-        temas.append(("Donación pendiente", f"Donación de {MESES[hoy.month - 1]} pendiente", "Donaciones"))
+        temas.append((f"Donación de {MESES[hoy.month - 1]} pendiente", "Donaciones"))
     if not b.get("patrocinador_id"):
-        temas.append(("Sin patrocinador", "Sin patrocinador", "Datos"))
+        temas.append(("Sin patrocinador", "Resumen"))
     if b["id"] not in con_notas:
-        temas.append(("Sin notas", "Sin notas registradas", "Notas"))
+        temas.append(("Sin notas registradas", "Notas"))
     if not b.get("foto_url"):
-        temas.append(("Sin fotografía", "Sin fotografía", "Datos"))
+        temas.append(("Sin fotografía", "Datos"))
     if sin_recibo.get(b["id"]):
-        temas.append(
-            ("Gasto sin comprobante", f"{sin_recibo[b['id']]} gasto(s) sin comprobante", "Gastos")
-        )
+        temas.append((f"{sin_recibo[b['id']]} gasto(s) sin comprobante", "Gastos"))
     if temas:
         atencion.append((b, temas))
 atencion.sort(key=lambda x: -len(x[1]))
@@ -534,12 +537,6 @@ total_pend = sum(len(t) for _, t in atencion)
 
 
 # ---------------- MENÚ LATERAL ----------------
-def etiqueta_menu(nombre):
-    if nombre == "Pendientes" and total_pend:
-        return f"Pendientes ({total_pend})"
-    return nombre
-
-
 with st.sidebar:
     st.markdown(f'<div class="side-logo">{logo_html(40)}</div>', unsafe_allow_html=True)
     st.markdown(
@@ -548,10 +545,7 @@ with st.sidebar:
         '<div class="side-et">Menú</div>',
         unsafe_allow_html=True,
     )
-    seccion = st.radio(
-        "Menú", SECCIONES, key="seccion", label_visibility="collapsed",
-        format_func=etiqueta_menu,
-    )
+    seccion = st.radio("Menú", SECCIONES, key="seccion", label_visibility="collapsed")
     st.divider()
     st.caption(st.session_state.user.email)
     if st.button("Cerrar sesión"):
@@ -560,6 +554,29 @@ with st.sidebar:
         st.session_state.pop("toast_inicio", None)
         st.rerun()
 
+# ---------------- CAMPANA DE PENDIENTES (arriba a la derecha) ----------------
+_, col_campana = st.columns([5, 1.6])
+with col_campana:
+    with st.popover(
+        str(total_pend) if total_pend else "Al día",
+        icon=":material/notifications:",
+        use_container_width=True,
+    ):
+        if not atencion:
+            st.markdown("**Sin pendientes.** Todo está al día.")
+        else:
+            st.markdown(f"**{total_pend} pendientes en {len(atencion)} becado(s)**")
+            for b, temas in atencion:
+                st.divider()
+                st.markdown(f"**{b['nombre']}**")
+                for texto, _ in temas:
+                    st.caption(texto)
+                st.button(
+                    "Abrir perfil", key=f"campana_{b['id']}", on_click=ir_a,
+                    args=("Perfil del becado", b["id"], temas[0][1]),
+                    use_container_width=True,
+                )
+
 if "_aviso" in st.session_state:
     st.success(st.session_state.pop("_aviso"))
 
@@ -567,7 +584,7 @@ if "_aviso" in st.session_state:
 if "toast_inicio" not in st.session_state:
     st.session_state["toast_inicio"] = True
     if atencion:
-        st.toast(f"Tiene {total_pend} pendientes en {len(atencion)} becado(s). Vea la sección Pendientes.")
+        st.toast(f"Tiene {total_pend} pendientes. Revise la campana, arriba a la derecha.")
 
 
 # ---------------- REPORTES PDF (se usan desde el perfil) ----------------
@@ -834,82 +851,14 @@ if seccion == "Inicio":
     k3.metric("Recibido este mes", usd(monto_recibido))
     k4.metric("Saldo total", usd(sum(saldos.values())))
 
-    st.markdown("#### Requiere atención")
-    if not atencion:
-        st.markdown(
-            '<div class="alerta ok"><div class="alerta-t">Sin pendientes</div>'
-            '<div class="alerta-d">Todo está al día.</div></div>',
-            unsafe_allow_html=True,
-        )
-    else:
-        h1, h2 = st.columns([4, 1.6])
-        h1.caption(f"{total_pend} pendientes en {len(atencion)} becado(s)")
-        h2.button(
-            f"Ver todos ({total_pend})", key="inicio_ver_todos", on_click=ir_a,
-            args=("Pendientes",), use_container_width=True,
-        )
-        for b, temas in atencion[:5]:
-            c1, c2, c3 = st.columns([2.4, 5, 1.2])
-            c1.markdown(f"**{b['nombre']}**")
-            c2.caption(" · ".join(t for _, t, _ in temas))
-            c3.button(
-                "Abrir", key=f"at_{b['id']}", on_click=ir_a,
-                args=("Perfil del becado", b["id"], temas[0][2]),
-                use_container_width=True,
-            )
-
     st.markdown("#### Accesos rápidos")
     q1, q2, q3 = st.columns(3)
     q1.button("Registrar donaciones del mes", key="q_don", on_click=ir_a,
               args=("Donaciones del mes",), use_container_width=True)
-    q2.button("Nuevo becado", key="q_nuevo", on_click=ir_a,
+    q2.button("Ver becados", key="q_bec", on_click=ir_a,
+              args=("Becados",), use_container_width=True)
+    q3.button("Nuevo becado", key="q_nuevo", on_click=ir_a,
               args=("Nuevo becado",), use_container_width=True)
-    q3.button("Ver análisis", key="q_ana", on_click=ir_a,
-              args=("Análisis",), use_container_width=True)
-
-
-# =====================================================================
-# PENDIENTES (LISTA COMPLETA)
-# =====================================================================
-if seccion == "Pendientes":
-    st.subheader("Pendientes")
-    if not atencion:
-        st.markdown(
-            '<div class="alerta ok"><div class="alerta-t">Sin pendientes</div>'
-            '<div class="alerta-d">Todo está al día.</div></div>',
-            unsafe_allow_html=True,
-        )
-    else:
-        conteo = {t: 0 for t in TIPOS}
-        for _, temas in atencion:
-            for tipo, _, _ in temas:
-                conteo[tipo] += 1
-
-        filtro_tipo = st.selectbox(
-            "Filtrar por tipo", ["Todos"] + [t for t in TIPOS if conteo[t]],
-            format_func=lambda t: (
-                f"Todos ({total_pend})" if t == "Todos" else f"{t} ({conteo[t]})"
-            ),
-        )
-
-        filas_p = []
-        for b, temas in atencion:
-            mostrados = [x for x in temas if filtro_tipo == "Todos" or x[0] == filtro_tipo]
-            if mostrados:
-                filas_p.append((b, mostrados))
-
-        st.caption(
-            f"{sum(len(m) for _, m in filas_p)} pendientes en {len(filas_p)} becado(s)"
-        )
-        for b, mostrados in filas_p:
-            c1, c2, c3 = st.columns([2.4, 5, 1.2])
-            c1.markdown(f"**{b['nombre']}**")
-            c2.caption(" · ".join(t for _, t, _ in mostrados))
-            c3.button(
-                "Abrir", key=f"pd_{b['id']}", on_click=ir_a,
-                args=("Perfil del becado", b["id"], mostrados[0][2]),
-                use_container_width=True,
-            )
 
 
 # =====================================================================
@@ -978,6 +927,12 @@ if seccion == "Perfil del becado":
             "Becado", options=list(nombres.keys()),
             format_func=lambda i: nombres[i], key="perfil_becado",
         )
+
+        # Botones de sección, arriba y visibles
+        vista = st.segmented_control(
+            "Sección", VISTAS, key="perfil_vista", label_visibility="collapsed"
+        ) or "Resumen"
+
         b = next(x for x in becados if x["id"] == bid_p)
         pat_actual = pat_nombres.get(b.get("patrocinador_id"))
 
@@ -997,15 +952,10 @@ if seccion == "Perfil del becado":
             unsafe_allow_html=True,
         )
 
-        m1, m2, m3, m4 = st.columns(4)
+        m1, m2, m3 = st.columns(3)
         m1.metric("Saldo actual", usd(saldos.get(bid_p, 0.0)))
         m2.metric("Patrocinador", pat_actual or "Sin asignar")
         m3.metric("Estado", (b["estado"] or "-").capitalize())
-        m4.metric("Ingreso", fmt_fecha(b.get("fecha_ingreso")))
-
-        vista = st.segmented_control(
-            "Sección", VISTAS, key="perfil_vista", label_visibility="collapsed"
-        ) or "Resumen"
 
         # ---------- Resumen ----------
         if vista == "Resumen":
@@ -1022,28 +972,11 @@ if seccion == "Perfil del becado":
             recibido = sum(float(d["monto"] or 0) for d in don_p if d["llego"])
             gastado = sum(float(g["monto"] or 0) for g in gas_p)
 
-            r1, r2, r3 = st.columns(3)
+            r1, r2, r3, r4 = st.columns(4)
             r1.metric("Fondo inicial", usd(fondo))
             r2.metric("Donaciones recibidas", usd(recibido))
             r3.metric("Gastos", usd(gastado))
-
-            ca, cb = st.columns(2)
-            with ca:
-                st.markdown("#### Últimas donaciones")
-                if don_p:
-                    st.dataframe(don_p[:6], hide_index=True, width="stretch", column_config=CFG_DON)
-                else:
-                    st.info("Sin donaciones registradas.")
-            with cb:
-                st.markdown("#### Últimos gastos")
-                if gas_p:
-                    st.dataframe(
-                        [{k: g.get(k) for k in ("fecha", "monto", "concepto", "detalle")}
-                         for g in gas_p[:6]],
-                        hide_index=True, width="stretch", column_config=CFG_GAS,
-                    )
-                else:
-                    st.info("Sin gastos registrados.")
+            r4.metric("Ingreso", fmt_fecha(b.get("fecha_ingreso")))
 
             st.markdown("#### Documentos")
             d1, d2 = st.columns(2)
@@ -1258,8 +1191,6 @@ if seccion == "Perfil del becado":
                 date.fromisoformat(b["fecha_ingreso"]) if b.get("fecha_ingreso") else hoy
             )
             estado_actual = b["estado"] if b["estado"] in ESTADOS else "activo"
-            opciones_p = [None] + list(pat_nombres.keys())
-            actual_id = b.get("patrocinador_id")
 
             with st.form(f"p_form_edit_{bid_p}"):
                 e_nombre = st.text_input("Nombre completo", value=b["nombre"])
@@ -1280,17 +1211,13 @@ if seccion == "Perfil del becado":
                     "Fondo acumulado antes de ingresar ($)", min_value=0.0,
                     value=float(b["saldo_inicial"] or 0), step=1.0,
                 )
-                e_pat = st.selectbox(
-                    "Patrocinador", options=opciones_p,
-                    index=opciones_p.index(actual_id) if actual_id in opciones_p else 0,
-                    format_func=lambda i: "Sin patrocinador" if i is None else pat_nombres[i],
-                )
                 e_foto = st.file_uploader(
                     "Cambiar fotografía (opcional)", type=["png", "jpg", "jpeg"],
                     key=f"p_foto_{bid_p}",
                 )
                 st.caption(
-                    "Nota: si modifica el fondo acumulado, el saldo actual del becado cambia también."
+                    "Si modifica el fondo acumulado, el saldo actual del becado cambia también. "
+                    "El patrocinador se asigna en la sección Patrocinadores."
                 )
                 ok_edit = st.form_submit_button("Guardar cambios", type="primary")
 
@@ -1308,7 +1235,6 @@ if seccion == "Perfil del becado":
                             "establecimiento": e_estab.strip() or None,
                             "monto_mensual": e_monto,
                             "saldo_inicial": e_saldo,
-                            "patrocinador_id": e_pat,
                         }
                         if e_foto:
                             cambios["foto_url"] = subir_foto_perfil(e_foto, bid_p)
@@ -1521,141 +1447,6 @@ if seccion == "Patrocinadores":
             with st.expander(f"{p['nombre']}  ·  apoya a: {nombres_apoya}"):
                 st.code(f"{APP_URL}/?t={p['token_acceso']}", language=None)
                 st.caption("Quien tenga este enlace ve únicamente a los becados de este patrocinador.")
-                for b in apoya:
-                    st.button(
-                        f"Abrir perfil de {b['nombre']}", key=f"pp_{p['id']}_{b['id']}",
-                        on_click=ir_a, args=("Perfil del becado", b["id"], "Resumen"),
-                    )
-
-
-# =====================================================================
-# ANÁLISIS
-# =====================================================================
-if seccion == "Análisis":
-    st.subheader("Análisis")
-    if not becados:
-        st.info("Primero registre un becado.")
-    else:
-        f1, f2 = st.columns([2, 1])
-        elegidos = f1.multiselect(
-            "Becados", options=list(nombres.keys()),
-            default=[b["id"] for b in activos], format_func=lambda i: nombres[i],
-        )
-        periodo = f2.selectbox(
-            "Período", ["Últimos 3 meses", "Últimos 6 meses", "Últimos 12 meses", "Últimos 24 meses"],
-            index=2,
-        )
-        n_meses = int(periodo.split()[1])
-        y, m = hoy.year, hoy.month - (n_meses - 1)
-        while m <= 0:
-            m += 12
-            y -= 1
-        desde = date(y, m, 1).isoformat()
-
-        if not elegidos:
-            st.info("Seleccione al menos un becado.")
-        else:
-            NAVY, DORADO = "#0F2A43", "#B08D57"
-
-            def estilo(grafica):
-                return (
-                    grafica.configure_axis(
-                        labelColor="#5B6B7B", titleColor="#5B6B7B",
-                        gridColor="#EEF1F5", domainColor="#D5DCE4",
-                    ).configure_view(strokeWidth=0)
-                )
-
-            gas = [
-                g for g in sb.table("gastos").select("becado_id, concepto, monto, fecha").execute().data
-                if g["becado_id"] in elegidos and str(g["fecha"]) >= desde
-            ]
-            don = [
-                d for d in sb.table("donaciones").select("becado_id, mes, monto, llego").execute().data
-                if d["llego"] and d["becado_id"] in elegidos and str(d["mes"]) >= desde
-            ]
-            total_don = sum(float(d["monto"] or 0) for d in don)
-            total_gas = sum(float(g["monto"] or 0) for g in gas)
-
-            a1, a2, a3 = st.columns(3)
-            a1.metric("Aportes recibidos", usd(total_don))
-            a2.metric("Gastos", usd(total_gas))
-            a3.metric("Diferencia", usd(total_don - total_gas))
-
-            st.markdown("#### Saldo por becado")
-            df_saldo = pd.DataFrame(
-                [{"Becado": nombres[i], "Saldo (USD)": saldos.get(i, 0.0)} for i in elegidos]
-            )
-            g1 = (
-                alt.Chart(df_saldo)
-                .mark_bar(color=NAVY, cornerRadiusEnd=3)
-                .encode(
-                    x=alt.X("Saldo (USD):Q", title="Saldo (USD)"),
-                    y=alt.Y("Becado:N", sort="-x", title=None),
-                    tooltip=["Becado", alt.Tooltip("Saldo (USD):Q", format="$,.2f")],
-                )
-                .properties(height=max(120, 34 * len(df_saldo) + 30))
-            )
-            st.altair_chart(estilo(g1), width="stretch")
-
-            col_a, col_b = st.columns(2)
-            with col_a:
-                st.markdown("#### Gastos por concepto")
-                if gas:
-                    df_g = pd.DataFrame(gas)
-                    df_g["monto"] = df_g["monto"].astype(float)
-                    df_g = df_g.groupby("concepto", as_index=False)["monto"].sum()
-                    df_g.columns = ["Concepto", "Total (USD)"]
-                    g2 = (
-                        alt.Chart(df_g)
-                        .mark_bar(color=DORADO, cornerRadiusEnd=3)
-                        .encode(
-                            x=alt.X("Concepto:N", sort="-y", title=None,
-                                    axis=alt.Axis(labelAngle=-30)),
-                            y=alt.Y("Total (USD):Q", title="Total (USD)"),
-                            tooltip=["Concepto", alt.Tooltip("Total (USD):Q", format="$,.2f")],
-                        )
-                        .properties(height=280)
-                    )
-                    st.altair_chart(estilo(g2), width="stretch")
-                else:
-                    st.info("Sin gastos en el período.")
-
-            with col_b:
-                st.markdown("#### Aportes recibidos por mes")
-                claves_m = []
-                y2, m2 = hoy.year, hoy.month
-                for _ in range(n_meses):
-                    claves_m.append(f"{y2}-{m2:02d}")
-                    m2 -= 1
-                    if m2 == 0:
-                        m2, y2 = 12, y2 - 1
-                claves_m.reverse()
-                etiquetas = {
-                    k: f"{MESES[int(k[5:]) - 1][:3].capitalize()} {k[:4]}" for k in claves_m
-                }
-                totales = {k: 0.0 for k in claves_m}
-                for d in don:
-                    k = str(d["mes"])[:7]
-                    if k in totales:
-                        totales[k] += float(d["monto"] or 0)
-                if any(v > 0 for v in totales.values()):
-                    df_m = pd.DataFrame(
-                        [{"Mes": etiquetas[k], "Aportes (USD)": totales[k]} for k in claves_m]
-                    )
-                    g3 = (
-                        alt.Chart(df_m)
-                        .mark_bar(color=NAVY, cornerRadiusEnd=3)
-                        .encode(
-                            x=alt.X("Mes:N", sort=[etiquetas[k] for k in claves_m], title=None,
-                                    axis=alt.Axis(labelAngle=-45)),
-                            y=alt.Y("Aportes (USD):Q", title="Aportes (USD)"),
-                            tooltip=["Mes", alt.Tooltip("Aportes (USD):Q", format="$,.2f")],
-                        )
-                        .properties(height=280)
-                    )
-                    st.altair_chart(estilo(g3), width="stretch")
-                else:
-                    st.info("Sin aportes recibidos en el período.")
 
 
 # =====================================================================
