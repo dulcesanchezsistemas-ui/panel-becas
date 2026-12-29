@@ -54,10 +54,27 @@ ESTILO = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:wght@600;700&display=swap');
 .stApp, button, input, textarea, select {font-family: 'Inter', sans-serif !important;}
-h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
-            color: #0F2A43; letter-spacing: -0.01em; font-weight: 700;}
-.block-container {padding-top: 4rem; max-width: 1180px;}
+.stApp {background: #F4F6F9;}
+[data-testid="stHeader"] {background: transparent;}
+.block-container {padding-top: 4rem; padding-bottom: 4rem; max-width: 1180px;}
+[data-testid="stVerticalBlock"] {gap: 1.15rem;}
 
+/* ---------- Títulos ---------- */
+h1, h2, h3, h4 {font-family: 'Source Serif 4', Georgia, serif !important;
+                color: #0F2A43; letter-spacing: -0.01em; font-weight: 700;}
+[data-testid="stHeading"] h3 {font-size: 1.75rem; margin-bottom: .1rem;}
+[data-testid="stHeading"] h3::after {content: ""; display: block; width: 44px;
+        height: 3px; background: #B08D57; border-radius: 2px; margin-top: 10px;}
+.stMarkdown h4 {font-size: 1.15rem; margin: 1.5rem 0 .2rem; padding-bottom: .55rem;
+        border-bottom: 1px solid #DDE3EA;}
+
+/* ---------- Barra superior ---------- */
+.crumb {font-size: .72rem; letter-spacing: .16em; text-transform: uppercase;
+        color: #8A97A6; padding-top: .7rem;}
+.crumb b {color: #0F2A43; font-weight: 600;}
+.crumb span {color: #B08D57; margin: 0 .5rem;}
+
+/* ---------- Marca ---------- */
 .barra {display: flex; align-items: center; gap: 14px; padding-bottom: 16px;
         border-bottom: 1px solid #E3E8EE; margin-bottom: 26px;}
 .barra-titulo {font-family: 'Source Serif 4', Georgia, serif; font-size: 1.2rem;
@@ -65,27 +82,68 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
 .barra-sub {font-size: .7rem; letter-spacing: .16em; text-transform: uppercase;
             color: #8A97A6; margin-top: 2px;}
 
+/* ---------- Tarjetas ---------- */
 [data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #E3E8EE;
-        border-left: 4px solid #B08D57; border-radius: 10px; padding: 14px 18px;}
-[data-testid="stMetricLabel"] p {font-size: .72rem; letter-spacing: .1em;
-        text-transform: uppercase; color: #8A97A6;}
+        border-left: 4px solid #B08D57; border-radius: 12px; padding: 16px 20px;
+        box-shadow: 0 1px 3px rgba(15,42,67,.06);}
+[data-testid="stMetricLabel"] p {font-size: .7rem; letter-spacing: .12em;
+        text-transform: uppercase; color: #8A97A6; font-weight: 500;}
 [data-testid="stMetricValue"] {color: #0F2A43; font-weight: 600;}
+[data-testid="stForm"] {background: #FFFFFF; border: 1px solid #E3E8EE; border-radius: 14px;
+        padding: 26px; box-shadow: 0 1px 3px rgba(15,42,67,.06);}
+[data-testid="stExpander"] {background: #FFFFFF; border: 1px solid #E3E8EE;
+        border-radius: 12px; box-shadow: 0 1px 3px rgba(15,42,67,.05); overflow: hidden;}
+[data-testid="stDataFrame"], [data-testid="stDataEditor"] {border: 1px solid #E3E8EE;
+        border-radius: 12px; overflow: hidden; background: #FFFFFF;
+        box-shadow: 0 1px 3px rgba(15,42,67,.05);}
+[class*="st-key-tarjeta"] {background: #FFFFFF; border: 1px solid #E3E8EE;
+        border-radius: 14px; padding: 22px 24px; box-shadow: 0 1px 3px rgba(15,42,67,.06);}
 
-.stButton button, .stFormSubmitButton button {border-radius: 8px; font-weight: 500;
-        letter-spacing: .01em; padding: .45rem 1.2rem;}
-[data-testid="stForm"] {border: 1px solid #E3E8EE; border-radius: 12px; padding: 22px;}
-[data-testid="stExpander"] {border: 1px solid #E3E8EE; border-radius: 10px;}
+/* ---------- Campos y botones ---------- */
+[data-baseweb="input"] > div, [data-baseweb="select"] > div,
+[data-baseweb="textarea"] {background: #FFFFFF !important; border-color: #D5DCE4 !important;
+        border-radius: 8px !important;}
+.stButton button, .stFormSubmitButton button, .stDownloadButton button, .stLinkButton a {
+        border-radius: 8px; font-weight: 500; letter-spacing: .01em; padding: .5rem 1.3rem;}
+[data-testid="stBaseButton-secondary"], .stDownloadButton button {
+        background: #FFFFFF; border: 1px solid #C9D2DC; color: #0F2A43;
+        box-shadow: 0 1px 1px rgba(15,42,67,.04);}
+[data-testid="stBaseButton-secondary"]:hover, .stDownloadButton button:hover {
+        border-color: #0F2A43; background: #F8FAFC; color: #0F2A43;}
 
-/* ---------- Pestañas del perfil (botones de sección) ---------- */
-[data-testid="stButtonGroup"] button {
-        font-weight: 600; font-size: 1rem; padding: .65rem 1.5rem;
-        border: 1px solid #C9D2DC; color: #0F2A43;}
-[data-testid="stButtonGroup"] button:hover {border-color: #0F2A43;}
+/* ---------- Botones de sección del perfil ---------- */
+[data-testid="stButtonGroup"] {background: #FFFFFF; border: 1px solid #E3E8EE;
+        border-radius: 14px; padding: 5px; box-shadow: 0 1px 3px rgba(15,42,67,.06);
+        display: inline-flex; flex-wrap: wrap;}
+[data-testid="stButtonGroup"] button {font-weight: 600; font-size: .98rem;
+        padding: .6rem 1.6rem; border: none; border-radius: 10px;
+        background: transparent; color: #5B6B7B;}
+[data-testid="stButtonGroup"] button:hover {background: #F0F3F7; color: #0F2A43;}
 [data-testid="stBaseButton-segmented_controlActive"] {
-        background: #0F2A43 !important; border-color: #0F2A43 !important;}
+        background: #0F2A43 !important;}
 [data-testid="stBaseButton-segmented_controlActive"] p,
-[data-testid="stBaseButton-segmented_controlActive"] span {
-        color: #FFFFFF !important;}
+[data-testid="stBaseButton-segmented_controlActive"] span {color: #FFFFFF !important;}
+
+/* ---------- Campana de pendientes ---------- */
+[data-testid="stPopover"] > button, [data-testid="stPopoverButton"] {
+        height: 44px; border-radius: 999px; padding: 0 1.3rem; font-weight: 600;
+        background: #FFFFFF; border: 1px solid #C9D2DC; color: #0F2A43;
+        box-shadow: 0 1px 3px rgba(15,42,67,.08);}
+[data-testid="stPopover"] > button:hover, [data-testid="stPopoverButton"]:hover {
+        border-color: #0F2A43; background: #F8FAFC;}
+[data-testid="stPopoverBody"] {min-width: min(420px, 92vw); max-height: 72vh;
+        overflow-y: auto; border-radius: 14px; padding: 1.2rem 1.3rem;
+        box-shadow: 0 12px 32px rgba(15,42,67,.18);}
+.pend-cab {font-family: 'Source Serif 4', Georgia, serif; font-size: 1.25rem;
+           font-weight: 700; color: #0F2A43;}
+.pend-sub {color: #8A97A6; font-size: .82rem; margin: 2px 0 6px;}
+.pend-item {border: 1px solid #E3E8EE; border-left: 4px solid #B08D57;
+            border-radius: 10px; padding: 12px 16px; background: #FBFCFD;}
+.pend-nombre {font-weight: 600; color: #0F2A43; margin-bottom: 6px;}
+.pend-linea {color: #5B6B7B; font-size: .88rem; line-height: 1.7; padding-left: 14px;
+             position: relative;}
+.pend-linea::before {content: ""; position: absolute; left: 0; top: .72em; width: 5px;
+             height: 5px; background: #B08D57; border-radius: 1px;}
 
 .alerta {border: 1px solid #E3E8EE; border-left: 4px solid #B08D57;
          border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; background: #FFFFFF;}
@@ -116,14 +174,16 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
         color: #FFFFFF !important; font-weight: 600;}
 [data-testid="stSidebar"] hr {border-color: rgba(255,255,255,.15);}
 [data-testid="stSidebar"] .stButton button {
-        background: transparent; border: 1px solid rgba(255,255,255,.35); color: #FFFFFF;}
+        background: transparent; border: 1px solid rgba(255,255,255,.35); color: #FFFFFF;
+        box-shadow: none;}
 [data-testid="stSidebar"] .stButton button:hover {
         background: rgba(255,255,255,.1); border-color: #FFFFFF;}
 
 /* ---------- Encabezado de perfil y página del patrocinador ---------- */
 .hero {display: flex; flex-wrap: wrap; gap: 28px; align-items: center;
-       background: #0F2A43; border-radius: 14px; padding: 30px 34px;
-       border-bottom: 4px solid #B08D57; margin: 6px 0 18px;}
+       background: #0F2A43; border-radius: 16px; padding: 30px 34px;
+       border-bottom: 4px solid #B08D57; margin: 6px 0 18px;
+       box-shadow: 0 6px 20px rgba(15,42,67,.18);}
 .hero-etiqueta {font-size: .7rem; letter-spacing: .18em; text-transform: uppercase;
                 color: #D9BF8F; margin-bottom: 6px;}
 .hero-nombre {font-family: 'Source Serif 4', Georgia, serif; font-size: 2rem;
@@ -135,9 +195,9 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
              background: rgba(255,255,255,.1); color: #D9BF8F; font-size: .75rem;
              letter-spacing: .12em; text-transform: uppercase; text-align: center;}
 .ficha {display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-        gap: 12px; margin: 4px 0 26px;}
-.dato {background: #FFFFFF; border: 1px solid #E3E8EE; border-radius: 10px;
-       padding: 14px 16px;}
+        gap: 14px; margin: 4px 0 26px;}
+.dato {background: #FFFFFF; border: 1px solid #E3E8EE; border-radius: 12px;
+       padding: 16px 18px; box-shadow: 0 1px 3px rgba(15,42,67,.06);}
 .dato-et {font-size: .68rem; letter-spacing: .12em; text-transform: uppercase;
           color: #8A97A6; margin-bottom: 5px;}
 .dato-val {font-size: 1.02rem; font-weight: 600; color: #0F2A43;}
@@ -145,6 +205,18 @@ h1, h2, h3 {font-family: 'Source Serif 4', Georgia, serif !important;
 .acceso {max-width: 420px; margin: 4vh auto 0;}
 .pie {color: #8A97A6; font-size: .78rem; text-align: center; margin-top: 2.5rem;
       padding-top: 14px; border-top: 1px solid #E3E8EE;}
+</style>
+"""
+
+ESTILO_CAMPANA_ACTIVA = """
+<style>
+[data-testid="stPopover"] > button, [data-testid="stPopoverButton"] {
+        background: #0F2A43 !important; border-color: #0F2A43 !important;
+        color: #FFFFFF !important;}
+[data-testid="stPopover"] > button *, [data-testid="stPopoverButton"] * {
+        color: #FFFFFF !important;}
+[data-testid="stPopover"] > button:hover, [data-testid="stPopoverButton"]:hover {
+        background: #17395A !important;}
 </style>
 """
 
@@ -554,23 +626,44 @@ with st.sidebar:
         st.session_state.pop("toast_inicio", None)
         st.rerun()
 
-# ---------------- CAMPANA DE PENDIENTES (arriba a la derecha) ----------------
-_, col_campana = st.columns([5, 1.6])
+# ---------------- BARRA SUPERIOR: ubicación y campana de pendientes ----------------
+if total_pend:
+    st.markdown(ESTILO_CAMPANA_ACTIVA, unsafe_allow_html=True)
+
+col_ubic, col_campana = st.columns([3, 1.4])
+with col_ubic:
+    st.markdown(
+        f'<div class="crumb">{html.escape(ORGANIZACION)}<span>/</span>'
+        f'<b>{html.escape(seccion)}</b></div>',
+        unsafe_allow_html=True,
+    )
 with col_campana:
     with st.popover(
-        str(total_pend) if total_pend else "Al día",
+        f"Pendientes ({total_pend})" if total_pend else "Pendientes",
         icon=":material/notifications:",
         use_container_width=True,
     ):
         if not atencion:
-            st.markdown("**Sin pendientes.** Todo está al día.")
+            st.markdown(
+                '<div class="pend-cab">Pendientes</div>'
+                '<div class="pend-sub">No hay pendientes. Todo está al día.</div>',
+                unsafe_allow_html=True,
+            )
         else:
-            st.markdown(f"**{total_pend} pendientes en {len(atencion)} becado(s)**")
+            st.markdown(
+                '<div class="pend-cab">Pendientes</div>'
+                f'<div class="pend-sub">{total_pend} pendientes en {len(atencion)} becado(s)</div>',
+                unsafe_allow_html=True,
+            )
             for b, temas in atencion:
-                st.divider()
-                st.markdown(f"**{b['nombre']}**")
-                for texto, _ in temas:
-                    st.caption(texto)
+                lineas = "".join(
+                    f'<div class="pend-linea">{html.escape(t)}</div>' for t, _ in temas
+                )
+                st.markdown(
+                    f'<div class="pend-item"><div class="pend-nombre">'
+                    f'{html.escape(b["nombre"])}</div>{lineas}</div>',
+                    unsafe_allow_html=True,
+                )
                 st.button(
                     "Abrir perfil", key=f"campana_{b['id']}", on_click=ir_a,
                     args=("Perfil del becado", b["id"], temas[0][1]),
@@ -584,7 +677,7 @@ if "_aviso" in st.session_state:
 if "toast_inicio" not in st.session_state:
     st.session_state["toast_inicio"] = True
     if atencion:
-        st.toast(f"Tiene {total_pend} pendientes. Revise la campana, arriba a la derecha.")
+        st.toast(f"Tiene {total_pend} pendientes. Revise el botón Pendientes, arriba a la derecha.")
 
 
 # ---------------- REPORTES PDF (se usan desde el perfil) ----------------
@@ -852,13 +945,14 @@ if seccion == "Inicio":
     k4.metric("Saldo total", usd(sum(saldos.values())))
 
     st.markdown("#### Accesos rápidos")
-    q1, q2, q3 = st.columns(3)
-    q1.button("Registrar donaciones del mes", key="q_don", on_click=ir_a,
-              args=("Donaciones del mes",), use_container_width=True)
-    q2.button("Ver becados", key="q_bec", on_click=ir_a,
-              args=("Becados",), use_container_width=True)
-    q3.button("Nuevo becado", key="q_nuevo", on_click=ir_a,
-              args=("Nuevo becado",), use_container_width=True)
+    with st.container(key="tarjeta_accesos"):
+        q1, q2, q3 = st.columns(3)
+        q1.button("Registrar donaciones del mes", key="q_don", on_click=ir_a,
+                  args=("Donaciones del mes",), use_container_width=True)
+        q2.button("Ver becados", key="q_bec", on_click=ir_a,
+                  args=("Becados",), use_container_width=True)
+        q3.button("Nuevo becado", key="q_nuevo", on_click=ir_a,
+                  args=("Nuevo becado",), use_container_width=True)
 
 
 # =====================================================================
@@ -981,41 +1075,45 @@ if seccion == "Perfil del becado":
             st.markdown("#### Documentos")
             d1, d2 = st.columns(2)
             with d1:
-                st.caption("Ficha del becado: datos y notas, sin dinero. Puede entregarse al patrocinador.")
-                if st.button("Preparar ficha", key="btn_ficha"):
-                    with st.spinner("Preparando documento..."):
-                        try:
-                            notas_r = (
-                                sb.table("notas").select("periodo, comentario, foto_url, creado_en")
-                                .eq("becado_id", bid_p).order("creado_en", desc=True).execute().data
-                            )
-                            st.session_state["pdf_ficha"] = (bid_p, pdf_ficha(b, pat_actual, notas_r))
-                        except Exception as e:
-                            st.error(f"No se pudo preparar el documento: {e}")
-                listo = st.session_state.get("pdf_ficha")
-                if listo and listo[0] == bid_p:
-                    st.download_button(
-                        "Descargar ficha (PDF)", data=listo[1],
-                        file_name=nombre_archivo("Ficha", b["nombre"]),
-                        mime="application/pdf", key="dl_ficha",
-                    )
+                with st.container(key="tarjeta_ficha"):
+                    st.markdown("**Ficha del becado**")
+                    st.caption("Datos y notas, sin dinero. Puede entregarse al patrocinador.")
+                    if st.button("Preparar ficha", key="btn_ficha"):
+                        with st.spinner("Preparando documento..."):
+                            try:
+                                notas_r = (
+                                    sb.table("notas").select("periodo, comentario, foto_url, creado_en")
+                                    .eq("becado_id", bid_p).order("creado_en", desc=True).execute().data
+                                )
+                                st.session_state["pdf_ficha"] = (bid_p, pdf_ficha(b, pat_actual, notas_r))
+                            except Exception as e:
+                                st.error(f"No se pudo preparar el documento: {e}")
+                    listo = st.session_state.get("pdf_ficha")
+                    if listo and listo[0] == bid_p:
+                        st.download_button(
+                            "Descargar ficha (PDF)", data=listo[1],
+                            file_name=nombre_archivo("Ficha", b["nombre"]),
+                            mime="application/pdf", key="dl_ficha",
+                        )
             with d2:
-                st.caption("Estado de cuenta: fondo, donaciones, gastos y saldo. Uso interno.")
-                if st.button("Preparar estado de cuenta", key="btn_estado"):
-                    with st.spinner("Preparando documento..."):
-                        try:
-                            st.session_state["pdf_estado"] = (
-                                bid_p, pdf_estado(b, pat_actual, don_p, gas_p)
-                            )
-                        except Exception as e:
-                            st.error(f"No se pudo preparar el documento: {e}")
-                listo = st.session_state.get("pdf_estado")
-                if listo and listo[0] == bid_p:
-                    st.download_button(
-                        "Descargar estado de cuenta (PDF)", data=listo[1],
-                        file_name=nombre_archivo("Estado_de_cuenta", b["nombre"]),
-                        mime="application/pdf", key="dl_estado",
-                    )
+                with st.container(key="tarjeta_estado"):
+                    st.markdown("**Estado de cuenta**")
+                    st.caption("Fondo, donaciones, gastos y saldo. Uso interno.")
+                    if st.button("Preparar estado de cuenta", key="btn_estado"):
+                        with st.spinner("Preparando documento..."):
+                            try:
+                                st.session_state["pdf_estado"] = (
+                                    bid_p, pdf_estado(b, pat_actual, don_p, gas_p)
+                                )
+                            except Exception as e:
+                                st.error(f"No se pudo preparar el documento: {e}")
+                    listo = st.session_state.get("pdf_estado")
+                    if listo and listo[0] == bid_p:
+                        st.download_button(
+                            "Descargar estado de cuenta (PDF)", data=listo[1],
+                            file_name=nombre_archivo("Estado_de_cuenta", b["nombre"]),
+                            mime="application/pdf", key="dl_estado",
+                        )
             st.caption("Si registra movimientos nuevos, vuelva a preparar el documento para incluirlos.")
 
         # ---------- Donaciones ----------
